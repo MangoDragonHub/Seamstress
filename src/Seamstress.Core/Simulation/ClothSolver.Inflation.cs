@@ -11,8 +11,10 @@ public sealed partial class ClothSolver
         if (!_hasInflation)
             return;
         var x = Positions;
-        var centres = new Vector3[_inflation.Length];
-        var counts = new int[_inflation.Length];
+        var centres = _inflationCentre;
+        var counts = _inflationCount;
+        Array.Clear(centres);
+        Array.Clear(counts);
         foreach (var piece in Pieces)
         {
             if (!piece.Simulated || _inflation[piece.Garment] <= 0)

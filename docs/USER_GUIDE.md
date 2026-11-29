@@ -603,6 +603,8 @@ mesh, which makes the old vertex numbers meaningless, so those edits remove the 
 2. **Draping.** Once the seams are closed, gravity acts and the cloth settles. It keeps simulating until you
    press **Simulate** again.
 
+While the cloth is settling, the solver runs as fast as the machine allows, so a drape can finish sooner than
+real time. Once the cloth is calm it drops back to normal real-time speed, and pinching always runs in real time.
 The status bar shows the particle count and the time per step while it runs.
 
 ### Which garments are simulated

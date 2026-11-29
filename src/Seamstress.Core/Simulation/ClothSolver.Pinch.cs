@@ -23,8 +23,15 @@ public sealed partial class ClothSolver
     private Vector3[] _pinchOffset = Array.Empty<Vector3>();
     private Vector3 _pinchHand;
 
-    /// <summary>True while a patch of cloth is being held.</summary>
-    public bool IsPinching => _pinched.Length > 0 || _pinchRequest != null;
+    /// <summary>True while a patch of cloth is being held. Safe to call from any thread.</summary>
+    public bool IsPinching
+    {
+        get
+        {
+            lock (_pinchGate)
+                return _pinched.Length > 0 || _pinchRequest != null;
+        }
+    }
 
     public int PinchedParticleCount => _pinched.Length;
 
