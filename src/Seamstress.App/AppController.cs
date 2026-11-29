@@ -1249,15 +1249,21 @@ public partial class AppController : INotifyPropertyChanged
         return ExportScene.SafeName(name) + extension;
     }
 
-    private ExportScene BuildExport(bool weld, bool activeOnly)
-        => BuildExport(weld, activeOnly && _workspace.ActiveGarment is { } active ? new[] { active.Id } : null);
+    private ExportScene BuildExport(bool weld, bool activeOnly, bool engine = false)
+        => BuildExport(weld, activeOnly && _workspace.ActiveGarment is { } active ? new[] { active.Id } : null, engine);
 
     /// <param name="garmentIds">The garments to export, hidden or not; null exports the visible ones.</param>
-    private ExportScene BuildExport(bool weld, IReadOnlyCollection<string>? garmentIds)
+    private ExportScene BuildExport(bool weld, IReadOnlyCollection<string>? garmentIds, bool engine = false)
     {
         if (_simulation.IsRunning)
             StopSimulation();
-        var options = new ExportOptions { WeldSeams = weld, GarmentIds = garmentIds };
+        var options = new ExportOptions
+        {
+            WeldSeams = weld,
+            GarmentIds = garmentIds,
+            CorrectInsideOut = engine,
+            IncludeThickness = engine,
+        };
         var scene = ExportScene.Build(_workspace.Document, _workspace.MeshFor, options);
         if (scene.Meshes.Count == 0)
             throw new InvalidOperationException(Lang.T("There is nothing to export: no visible garment has any pieces."));

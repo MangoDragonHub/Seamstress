@@ -663,5 +663,16 @@
   "collision|Height": "Hauteur",
   "Inflation": "Gonflement",
   "Change inflation": "Modifier le gonflement",
-  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "Gonfle un vêtement fermé comme un ballon souple ; 0 % le désactive. Utilisez Direction des normales pour vérifier que les faces pointent vers l’extérieur."
+  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "Gonfle un vêtement fermé comme un ballon souple ; 0 % le désactive. Utilisez Direction des normales pour vérifier que les faces pointent vers l’extérieur.",
+  "&Godot 4 Scene…": "&Scène Godot 4…",
+  "&O3DE Asset…": "&Ressource O3DE…",
+  "&Unity Package…": "Paquet &Unity…",
+  "Choose Export Folder": "Choisir le dossier d’exportation",
+  "Godot 4": "Godot 4",
+  "O3DE": "O3DE",
+  "Unity Package": "Paquet Unity",
+  "Unity packages": "Paquets Unity",
+  "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "Écrit un .unitypackage avec le vêtement, les textures, les matériaux et un assistant d’importation de l’éditeur. Maillage statique ; sans rigging.",
+  "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "Écrit un dossier Godot 4 avec un GLB et une scène prête à l’emploi. Maillage statique ; sans rigging.",
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "Écrit un dossier O3DE avec un FBX, des matériaux StandardPBR et des textures. Maillage statique ; sans rigging."
 }

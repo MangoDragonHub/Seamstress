@@ -1,5 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Seamstress.Core;
@@ -357,6 +358,91 @@ public class EngineExportTests : IDisposable
             result[assetPath] = (guid, meta, asset);
         }
         return result;
+    }
+
+    [Fact]
+    public void EngineSceneCorrectsInsideOutPieces()
+    {
+        var ws = new Workspace();
+        var outline = new[] { new Vector2(0, 0), new Vector2(20, 0), new Vector2(20, 30), new Vector2(0, 30) };
+        var front = ws.AddPiece(outline, "Rectangle")!;
+        front.Placement.Position = new Vector3(0, 1.1f, 0.2f);
+        var back = ws.AddPiece(outline, "Rectangle")!;
+        back.Placement.Position = new Vector3(0, 1.1f, -0.2f);
+
+        var scene = ExportScene.Build(ws.Document, ws.MeshFor, new ExportOptions
+        {
+            WeldSeams = true,
+            CorrectInsideOut = true,
+        });
+        var mesh = scene.Meshes.Single();
+        Assert.True(AverageNormal(mesh, mesh.Parts.Single(p => p.Name == front.Name)).Z > 0.9f);
+        Assert.True(AverageNormal(mesh, mesh.Parts.Single(p => p.Name == back.Name)).Z < -0.9f);
+
+        // An explicit Invert Normals on the already-correct front must be respected.
+        front.FlipNormals = true;
+        var explicitScene = ExportScene.Build(ws.Document, ws.MeshFor, new ExportOptions
+        {
+            WeldSeams = true,
+            CorrectInsideOut = true,
+        });
+        var explicitMesh = explicitScene.Meshes.Single();
+        Assert.True(AverageNormal(explicitMesh, explicitMesh.Parts.Single(p => p.Name == front.Name)).Z < -0.9f);
+    }
+
+    [Fact]
+    public void EngineSceneIncludesGarmentThickness()
+    {
+        var ws = new Workspace();
+        var piece = ws.AddPiece(new[] { new Vector2(0, 0), new Vector2(20, 0), new Vector2(20, 30), new Vector2(0, 30) }, "Rectangle")!;
+        piece.Placement.Position = new Vector3(0, 1.1f, 0.3f);
+        ws.Document.Garments[0].Thickness = 5f;
+
+        var thin = ExportScene.Build(ws.Document, ws.MeshFor, new ExportOptions
+        {
+            WeldSeams = true,
+            CorrectInsideOut = true,
+        }).Meshes.Single();
+        var thick = ExportScene.Build(ws.Document, ws.MeshFor, new ExportOptions
+        {
+            WeldSeams = true,
+            CorrectInsideOut = true,
+            IncludeThickness = true,
+        }).Meshes.Single();
+
+        Assert.True(thick.TriangleCount >= thin.TriangleCount * 2);
+        Assert.True(thick.Positions.Length > thin.Positions.Length);
+        var thinBounds = Bounds(thin.Positions);
+        var thickBounds = Bounds(thick.Positions);
+        Assert.InRange(thinBounds.Max.Z - thinBounds.Min.Z, 0f, 0.0001f);
+        Assert.InRange(thickBounds.Max.Z - thickBounds.Min.Z, 0.0045f, 0.0055f);
+        Assert.NotEmpty(thick.Parts);
+        Assert.All(thick.Normals, n => Assert.InRange(n.Length(), 0.99f, 1.01f));
+    }
+
+    private static Vector3 AverageNormal(ExportMesh mesh, ExportPart part)
+    {
+        var sum = Vector3.Zero;
+        for (int t = 0; t < part.PositionIndices.Length; t += 3)
+        {
+            var a = mesh.Positions[part.PositionIndices[t]];
+            var b = mesh.Positions[part.PositionIndices[t + 1]];
+            var c = mesh.Positions[part.PositionIndices[t + 2]];
+            sum += Vector3.Cross(b - a, c - a);
+        }
+        return sum.LengthSquared() > 0 ? Vector3.Normalize(sum) : sum;
+    }
+
+    private static (Vector3 Min, Vector3 Max) Bounds(Vector3[] points)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var point in points)
+        {
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
+        }
+        return (min, max);
     }
 
     [Fact]

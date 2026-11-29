@@ -289,6 +289,10 @@ ApplicationWindow {
                     MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)…"); onTriggered: window.startExport("gltf") }
                     MenuItem { text: tr("&FBX…"); onTriggered: window.startExport("fbx") }
                     MenuSeparator {}
+                    MenuItem { text: tr("&Unity Package…"); onTriggered: window.startExport("unity") }
+                    MenuItem { text: tr("&Godot 4 Scene…"); onTriggered: window.startExport("godot") }
+                    MenuItem { text: tr("&O3DE Asset…"); onTriggered: window.startExport("o3de") }
+                    MenuSeparator {}
                     MenuItem { text: tr("Send to &MakeHuman"); onTriggered: makeHumanDialog.open() }
                 }
                 MenuSeparator {}
@@ -630,6 +634,20 @@ ApplicationWindow {
         onAccepted: App.exportTo(window.pendingExport, selectedFile, weldBox.checked, scopeBox.currentIndex === 1)
     }
     FileDialog {
+        id: enginePackageDialog
+        title: tr("Unity Package")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [tr("Unity packages") + " (*.unitypackage)"]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine("unity", selectedFile, weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FolderDialog {
+        id: engineFolderDialog
+        title: tr("Choose Export Folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine(window.pendingExport, selectedFolder.toString(), weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FileDialog {
         id: textureDialog
         title: tr("Choose Texture")
         nameFilters: [tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)", tr("All files") + " (*)"]
@@ -659,7 +677,12 @@ ApplicationWindow {
 
     AppDialog {
         id: exportOptions
-        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ" : window.pendingExport === "fbx" ? "FBX" : "glTF")
+        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ"
+                                 : window.pendingExport === "fbx" ? "FBX"
+                                 : window.pendingExport === "unity" ? tr("Unity Package")
+                                 : window.pendingExport === "godot" ? tr("Godot 4")
+                                 : window.pendingExport === "o3de" ? tr("O3DE")
+                                 : "glTF")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -679,16 +702,29 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 opacity: 0.65
                 font.pixelSize: 11
-                text: tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
+                text: window.pendingExport === "unity"
+                      ? tr("Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.")
+                      : window.pendingExport === "godot"
+                      ? tr("Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.")
+                      : window.pendingExport === "o3de"
+                      ? tr("Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.")
+                      : tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
             }
         }
         onAccepted: {
-            const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
-            exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
-                                     : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
-                                     : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
-            exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
-            exportDialog.open()
+            if (window.pendingExport === "unity") {
+                enginePackageDialog.currentFile = enginePackageDialog.currentFolder + "/" + App.suggestedFileName(".unitypackage")
+                enginePackageDialog.open()
+            } else if (window.pendingExport === "godot" || window.pendingExport === "o3de") {
+                engineFolderDialog.open()
+            } else {
+                const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
+                exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
+                                         : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
+                                         : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
+                exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
+                exportDialog.open()
+            }
         }
     }
 

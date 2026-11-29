@@ -663,5 +663,16 @@
   "collision|Height": "Altura",
   "Inflation": "Inflado",
   "Change inflation": "Cambiar inflado",
-  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "Infla una prenda cerrada como un globo blando; el 0 % lo desactiva. Use Dirección de las normales para comprobar que las caras apunten hacia fuera."
+  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "Infla una prenda cerrada como un globo blando; el 0 % lo desactiva. Use Dirección de las normales para comprobar que las caras apunten hacia fuera.",
+  "&Godot 4 Scene…": "&Escena de Godot 4…",
+  "&O3DE Asset…": "Recurso de &O3DE…",
+  "&Unity Package…": "Paquete de &Unity…",
+  "Choose Export Folder": "Elegir carpeta de exportación",
+  "Godot 4": "Godot 4",
+  "O3DE": "O3DE",
+  "Unity Package": "Paquete de Unity",
+  "Unity packages": "Paquetes de Unity",
+  "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "Escribe un .unitypackage con la prenda, las texturas, los materiales y un asistente de importación del Editor. Malla estática; sin rigging.",
+  "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "Escribe una carpeta de Godot 4 con un GLB y una escena lista. Malla estática; sin rigging.",
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "Escribe una carpeta de O3DE con un FBX, materiales StandardPBR y texturas. Malla estática; sin rigging."
 }

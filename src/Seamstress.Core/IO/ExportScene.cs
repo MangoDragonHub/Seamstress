@@ -13,6 +13,17 @@ public sealed class ExportOptions
     public IReadOnlyCollection<string>? GarmentIds { get; set; }
 
     public bool IncludeHidden { get; set; }
+
+    /// <summary>
+    /// Reverse pieces whose surface faces the garment centre, so engine exports are lit from the outside.
+    /// Pieces with <see cref="PatternPiece.FlipNormals"/> set are left alone.
+    /// </summary>
+    public bool CorrectInsideOut { get; set; }
+
+    /// <summary>
+    /// Export the thick shell shown in the 3D view when the garment has thickness enabled. Flat garments stay thin.
+    /// </summary>
+    public bool IncludeThickness { get; set; }
 }
 
 /// <summary>Triangles of one pattern piece inside an <see cref="ExportMesh"/>.</summary>
@@ -99,6 +110,10 @@ public sealed class ExportScene
             layout.Map(piece, pieceMesh).CopyTo(uvs, offsets[i]);
         }
 
+        var autoFlip = new bool[garmentMesh.Pieces.Count];
+        if (options.CorrectInsideOut)
+            OrientPieces(raw, offsets, garmentMesh.Pieces, autoFlip, garment, options.IncludeHidden);
+
         // Union the vertices joined by stitches; each set becomes one exported position.
         var parent = new int[total];
         for (int i = 0; i < total; i++)
@@ -153,7 +168,8 @@ public sealed class ExportScene
             var piece = garment.FindPiece(pieceMesh.PieceId)!;
             if (!piece.Visible && !options.IncludeHidden)
                 continue;
-            var triangles = pieceMesh.ShownTriangles(piece.FlipNormals);
+            bool flip = piece.FlipNormals ^ autoFlip[i];
+            var triangles = pieceMesh.ShownTriangles(flip);
             var positionIndices = new int[triangles.Length];
             var uvIndices = new int[triangles.Length];
             for (int k = 0; k < positionIndices.Length; k++)
@@ -165,7 +181,7 @@ public sealed class ExportScene
             var sizes = new List<int>();
             var facePositions = new List<int>();
             var faceUvs = new List<int>();
-            foreach (var face in pieceMesh.Faces(piece.FlipNormals))
+            foreach (var face in pieceMesh.Faces(flip))
             {
                 sizes.Add(face.Length);
                 foreach (int v in face)
@@ -188,12 +204,123 @@ public sealed class ExportScene
         if (parts.Count == 0)
             return null;
 
-        return new ExportMesh
+        var mesh = new ExportMesh
         {
             Name = garment.Name,
             Positions = positions,
             Normals = Mesher.ComputeNormals(positions, allTriangles.ToArray()),
             Uvs = uvs,
+            Parts = parts,
+        };
+        if (options.IncludeThickness && garment.ShownThicknessMm > 0)
+            mesh = BuildThicknessShell(mesh, garment.ShownThicknessMm * 0.001f);
+        return mesh;
+    }
+
+    private static void OrientPieces(Vector3[] raw, int[] offsets, List<PieceMesh> pieces, bool[] autoFlip,
+        Garment garment, bool includeHidden)
+    {
+        if (raw.Length == 0)
+            return;
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var point in raw)
+        {
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
+        }
+        var center = (min + max) * 0.5f;
+
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var piece = garment.FindPiece(pieces[i].PieceId)!;
+            if (piece.FlipNormals || (!piece.Visible && !includeHidden))
+                continue;
+
+            var centroid = Vector3.Zero;
+            for (int v = 0; v < pieces[i].VertexCount; v++)
+                centroid += raw[offsets[i] + v];
+            if (pieces[i].VertexCount == 0)
+                continue;
+            centroid /= pieces[i].VertexCount;
+
+            var normal = Vector3.Zero;
+            var triangles = pieces[i].Triangles;
+            for (int t = 0; t < triangles.Length; t += 3)
+            {
+                int a = offsets[i] + triangles[t];
+                int b = offsets[i] + triangles[t + 1];
+                int c = offsets[i] + triangles[t + 2];
+                normal += Vector3.Cross(raw[b] - raw[a], raw[c] - raw[a]);
+            }
+            if (normal.LengthSquared() < 1e-12f)
+                continue;
+            normal = Vector3.Normalize(normal);
+
+            var towards = centroid - center;
+            if (towards.LengthSquared() < 1e-6f)
+                continue;
+            if (Vector3.Dot(normal, Vector3.Normalize(towards)) < -0.1f)
+                autoFlip[i] = true;
+        }
+    }
+
+    private static ExportMesh BuildThicknessShell(ExportMesh mesh, float thickness)
+    {
+        var materials = mesh.Parts.Select(p => p.Material).Distinct().ToList();
+        var materialIndex = new Dictionary<FabricMaterial, int>();
+        for (int i = 0; i < materials.Count; i++)
+            materialIndex[materials[i]] = i;
+
+        var triangles = new List<int>();
+        var triangleMaterials = new List<int>();
+        foreach (var part in mesh.Parts)
+        {
+            int material = materialIndex[part.Material];
+            for (int t = 0; t < part.PositionIndices.Length; t += 3)
+            {
+                triangles.Add(part.PositionIndices[t]);
+                triangles.Add(part.PositionIndices[t + 1]);
+                triangles.Add(part.PositionIndices[t + 2]);
+                triangleMaterials.Add(material);
+            }
+        }
+        if (triangles.Count == 0)
+            return mesh;
+
+        var shell = Mesher.BuildShell(mesh.Positions, mesh.Normals, mesh.Uvs, triangles.ToArray(), thickness,
+            triangleMaterials.ToArray());
+        var parts = new List<ExportPart>();
+        for (int material = 0; material < materials.Count; material++)
+        {
+            var indices = new List<int>();
+            for (int t = 0; t < shell.TriangleMaterials!.Length; t++)
+            {
+                if (shell.TriangleMaterials[t] != material)
+                    continue;
+                indices.Add(shell.Triangles[3 * t]);
+                indices.Add(shell.Triangles[3 * t + 1]);
+                indices.Add(shell.Triangles[3 * t + 2]);
+            }
+            if (indices.Count == 0)
+                continue;
+            parts.Add(new ExportPart
+            {
+                Name = materials[material].Name,
+                Material = materials[material],
+                PositionIndices = indices.ToArray(),
+                UvIndices = indices.ToArray(),
+                FaceSizes = Enumerable.Repeat(3, indices.Count / 3).ToArray(),
+                FacePositionIndices = indices.ToArray(),
+                FaceUvIndices = indices.ToArray(),
+            });
+        }
+        return new ExportMesh
+        {
+            Name = mesh.Name,
+            Positions = shell.Positions,
+            Normals = shell.Normals,
+            Uvs = shell.Uvs,
             Parts = parts,
         };
     }

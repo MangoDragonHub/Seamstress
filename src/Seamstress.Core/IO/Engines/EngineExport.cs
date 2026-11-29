@@ -15,6 +15,8 @@ public static class EngineExport
             WeldSeams = options.WeldSeams,
             GarmentIds = options.GarmentIds,
             IncludeHidden = options.IncludeHidden,
+            CorrectInsideOut = true,
+            IncludeThickness = true,
         });
         return Export(scene, target, outputFolder, options);
     }

@@ -663,5 +663,16 @@
   "collision|Height": "高度",
   "Inflation": "充气",
   "Change inflation": "更改充气",
-  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "将封闭的服装像软气球一样充气；0% 关闭。使用法线方向检查面是否朝外。"
+  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "将封闭的服装像软气球一样充气；0% 关闭。使用法线方向检查面是否朝外。",
+  "&Godot 4 Scene…": "&Godot 4 场景…",
+  "&O3DE Asset…": "&O3DE 资源…",
+  "&Unity Package…": "&Unity 包…",
+  "Choose Export Folder": "选择导出文件夹",
+  "Godot 4": "Godot 4",
+  "O3DE": "O3DE",
+  "Unity Package": "Unity 包",
+  "Unity packages": "Unity 包",
+  "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "写入包含服装、纹理、材质和编辑器导入助手的 .unitypackage。静态网格，不含绑定。",
+  "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "写入包含 GLB 和现成场景的 Godot 4 文件夹。静态网格，不含绑定。",
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "写入包含 FBX、StandardPBR 材质和纹理的 O3DE 文件夹。静态网格，不含绑定。"
 }

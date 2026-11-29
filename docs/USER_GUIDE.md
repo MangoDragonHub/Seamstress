@@ -1,8 +1,8 @@
 # Seamstress User Guide
 
 Seamstress is a garment creation tool. You draw flat pattern pieces, sew their edges together, place them around
-an avatar and let a cloth simulation drape them. The result can be exported as OBJ, glTF or FBX, or sent straight
-into MakeHuman's clothes library.
+an avatar and let a cloth simulation drape them. The result can be exported as OBJ, glTF or FBX, as a
+ready-to-import bundle for Unity, Godot 4 or O3DE, or sent straight into MakeHuman's clothes library.
 
 This guide covers everything the application does. If you are coming from Marvelous Designer or CLO, start with
 [Getting started](#getting-started) and keep [Coming from Marvelous Designer](#coming-from-marvelous-designer)
@@ -65,7 +65,7 @@ returns them to their flat arrangement at any time.
 ### 4. Save or export
 
 - **File ▸ Save** writes a `.garment.json` project you can reopen later.
-- **File ▸ Export** writes OBJ, glTF or FBX for other applications.
+- **File ▸ Export** writes OBJ, glTF or FBX, or a game-engine bundle for Unity, Godot 4 or O3DE.
 
 From here, the rest of this guide explains each area in detail, including how to draw and sew your own pieces.
 
@@ -154,7 +154,7 @@ maps what you already know to where it lives here.
 | Freeze / deactivate a garment | Not needed: only the *active* garment is simulated. Everything else holds still unless you link it |
 | Layers (which garment is on top) | Order of simulation: simulate the inner garment first, then the outer one |
 | Avatar | **Avatar** menu: built-in mannequin, MakeHuman base mesh, or your own OBJ |
-| Export OBJ / FBX / glTF | **File ▸ Export** |
+| Export OBJ / FBX / glTF / game engines | **File ▸ Export** |
 
 ### Differences to be aware of
 
@@ -481,7 +481,7 @@ from outside faces the wrong way: select it and press **Invert Normals** under *
 Properties (also in the Edit menu and the right-click menu). This turns its faces round without changing its
 shape, its drape or the simulation, and it is one undo step. With several pieces selected each one is turned
 round, and Properties shows how many of them are inverted. The setting is saved with the project and applies
-to every export: OBJ, glTF, FBX and Send to MakeHuman.
+to every export, including the game-engine bundles, and to Send to MakeHuman.
 
 ### Moving, rotating and scaling pieces
 
@@ -635,7 +635,7 @@ mould: wrap a garment around it, then hide the ghost and keep the form colliding
 - Click a form's ghost in the 3D view or its row in Layers to select it. The normal 3D handles move (arrows),
   rotate (rings) and scale (boxes) it; the same values are in Properties.
 - **Friction** controls how strongly the form grips the cloth, from 0% (slippery) to 100% (grippy).
-- Forms are saved with the project and are not included in OBJ, glTF, FBX or MakeHuman exports.
+- Forms are saved with the project and are not included in OBJ, glTF, FBX, game-engine or MakeHuman exports.
 
 To make a stuffed puff ball stay round:
 
@@ -890,7 +890,7 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 
 ## Exporting
 
-**File ▸ Export** offers three formats. Each first asks two questions:
+**File ▸ Export** offers three interchange formats and three game-engine bundles. Each first asks two questions:
 
 ![Export options](images/dialog-export.png)
 
@@ -903,10 +903,36 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 | **Wavefront OBJ** | `.obj` plus `.mtl`. One object per garment, one group per piece. Keeps quads. |
 | **glTF 2.0** | `.glb` (single file, textures embedded) or `.gltf` + `.bin`, chosen by the file name. Triangles only. |
 | **FBX** | Binary FBX 7.4. Geometry, normals, UVs and materials; no skeleton or animation. Keeps quads. |
+| **Unity package** | `.unitypackage` for Unity 2020.1 and newer. Contains the FBX, textures, double-sided cloth materials and an Editor import helper. |
+| **Godot 4 scene** | A folder with a `.glb` (textures embedded) and a `.tscn` that instances it. |
+| **O3DE asset** | A folder with an FBX, textures and StandardPBR `.material` files for O3DE 26.10. |
 
-All formats export the garment as it currently looks in the 3D view, with Y up. OBJ and glTF are in metres; FBX
-is in centimetres, which is that format's convention, so it imports at the right size. Textures are copied next
-to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+All formats export the garment as it currently looks in the 3D view, with Y up. The interchange formats use
+metres (OBJ, glTF) or centimetres (FBX, that format's convention), so they import at the right size. Textures
+are copied next to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+
+### Unity, Godot 4 and O3DE
+
+The engine bundles are static draped meshes: they have no skeleton, rigging, animation or engine cloth data.
+Do the rigging step in your engine or DCC tool, or send the garment from a rigged avatar later. When the garment
+has thickness enabled, the bundle includes the same thick shell the 3D view shows. Pieces whose surface faces
+inward are turned outward automatically for engine bundles; a piece with **Invert Normals** set is left as you
+set it.
+
+- **Unity** asks for a `.unitypackage` file. Import it with **Assets ▸ Import Package ▸ Custom Package**. The
+  included Editor helper sets the model units and material import settings, assigns the generated materials,
+  and adapts them to the project's Built-in, URP or HDRP render pipeline. If the model still shows Unity's
+  generated materials, run **Tools ▸ Seamstress ▸ Reimport Garment Assets**.
+- **Godot 4** asks for a folder and creates a subfolder named after the project or garment. Copy it into your
+  project (for example `res://garments/…`), let Godot import the GLB, then open the `.tscn` or drag the `.glb`
+  into a scene. Materials, double-sided rendering, opacity and texture repeat come from the GLB.
+- **O3DE** asks for a folder and creates a subfolder named after the project or garment. Copy it into your
+  project's `Assets` folder, let the Asset Processor import it, and place the model with a Mesh component. The
+  FBX importer creates materials from the FBX; to use the supplied StandardPBR materials with their texture,
+  repeat and double-sided settings, assign them with the Material component.
+
+Unity 2020.1 is the oldest supported Unity version. URP and HDRP material adaptation is best-effort; Built-in
+is the tested path. Unreal Engine export is planned but not available yet.
 
 ---
 

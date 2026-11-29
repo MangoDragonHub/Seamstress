@@ -663,5 +663,16 @@
   "collision|Height": "高さ",
   "Inflation": "膨らみ",
   "Change inflation": "膨らみを変更",
-  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "閉じた衣服を柔らかい風船のように膨らませます。0% でオフ。法線方向で面が外側を向いているか確認してください。"
+  "Inflates a closed garment like a soft balloon; 0% turns it off. Use Normal Direction to check that the faces point outward.": "閉じた衣服を柔らかい風船のように膨らませます。0% でオフ。法線方向で面が外側を向いているか確認してください。",
+  "&Godot 4 Scene…": "&Godot 4 シーン…",
+  "&O3DE Asset…": "&O3DE アセット…",
+  "&Unity Package…": "&Unity パッケージ…",
+  "Choose Export Folder": "エクスポート先フォルダーを選択",
+  "Godot 4": "Godot 4",
+  "O3DE": "O3DE",
+  "Unity Package": "Unity パッケージ",
+  "Unity packages": "Unity パッケージ",
+  "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "衣服、テクスチャ、マテリアル、エディター用インポートヘルパーを含む .unitypackage を書き出します。静的メッシュで、リギングはありません。",
+  "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "GLB とすぐに使えるシーンを含む Godot 4 フォルダーを書き出します。静的メッシュで、リギングはありません。",
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "FBX、StandardPBR マテリアル、テクスチャを含む O3DE フォルダーを書き出します。静的メッシュで、リギングはありません。"
 }
