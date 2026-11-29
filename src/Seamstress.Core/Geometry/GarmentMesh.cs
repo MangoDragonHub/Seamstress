@@ -78,9 +78,6 @@ public sealed class SurfaceShell
     public required Vector3[] Normals { get; init; }
     public required Vector2[] Uvs { get; init; }
     public required int[] Triangles { get; init; }
-
-    /// <summary>One material index per shell triangle, parallel to <see cref="Triangles"/> in groups of three.</summary>
-    public int[]? TriangleMaterials { get; init; }
 }
 
 /// <summary>A pair of mesh vertices joined by a seam.</summary>
@@ -491,44 +488,37 @@ public static class Mesher
     public static SurfaceShell BuildShell(Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, float thickness)
         => BuildShell(positions, normals, uvs, triangles, thickness, null);
 
-    /// <param name="triangleMaterials">Optional material index for each input triangle; walls inherit their edge's triangle.</param>
+    /// <param name="skipBoundaryEdges">Optional vertex-pair keys whose boundary walls should be omitted, such as sewn seams.</param>
     public static SurfaceShell BuildShell(Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, float thickness,
-        int[]? triangleMaterials)
+        HashSet<long>? skipBoundaryEdges)
     {
-        if (triangleMaterials != null && triangleMaterials.Length != triangles.Length / 3)
-            throw new ArgumentException("One material index is needed for each triangle.", nameof(triangleMaterials));
         int count = positions.Length;
         bool flat = thickness <= 0;
         float half = MathF.Max(thickness, 0.0001f) * 0.5f;
 
         // Edges that belong to exactly one triangle are the boundary; remember the third corner so the wall normal
         // can point away from the cloth.
-        var edges = new Dictionary<long, (int Count, int Opposite, int Triangle)>();
-        void AddEdge(int a, int b, int c, int triangle)
+        var edges = new Dictionary<long, (int Count, int Opposite)>();
+        void AddEdge(int a, int b, int c)
         {
             long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
-            edges[key] = edges.TryGetValue(key, out var edge)
-                ? (edge.Count + 1, edge.Opposite, edge.Triangle)
-                : (1, c, triangle);
+            edges[key] = edges.TryGetValue(key, out var edge) ? (edge.Count + 1, edge.Opposite) : (1, c);
         }
         for (int t = 0; t < triangles.Length; t += 3)
         {
             int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
-            AddEdge(a, b, c, t / 3);
-            AddEdge(b, c, a, t / 3);
-            AddEdge(c, a, b, t / 3);
+            AddEdge(a, b, c);
+            AddEdge(b, c, a);
+            AddEdge(c, a, b);
         }
-        var boundary = flat ? new List<(long Edge, int Opposite, int Triangle)>()
-            : edges.Where(e => e.Value.Count == 1)
-                .Select(e => (Edge: e.Key, Opposite: e.Value.Opposite, Triangle: e.Value.Triangle))
-                .ToList();
+        var boundary = flat ? new List<(long Edge, int Opposite)>()
+            : edges.Where(e => e.Value.Count == 1).Select(e => (Edge: e.Key, Opposite: e.Value.Opposite)).ToList();
 
         int wallStart = count * 2;
         var shellPositions = new Vector3[wallStart + boundary.Count * 4];
         var shellNormals = new Vector3[shellPositions.Length];
         var shellUvs = new Vector2[shellPositions.Length];
         var shellTriangles = new List<int>(triangles.Length * 2 + boundary.Count * 6);
-        var shellTriangleMaterials = triangleMaterials == null ? null : new List<int>(triangles.Length * 2 / 3 + boundary.Count * 2);
         for (int i = 0; i < count; i++)
         {
             shellPositions[i] = positions[i] + normals[i] * half;
@@ -547,16 +537,12 @@ public static class Mesher
             shellTriangles.Add(count + a);
             shellTriangles.Add(count + c);
             shellTriangles.Add(count + b);
-            if (shellTriangleMaterials != null)
-            {
-                int material = triangleMaterials![t / 3];
-                shellTriangleMaterials.Add(material);
-                shellTriangleMaterials.Add(material);
-            }
         }
 
         for (int w = 0; w < boundary.Count; w++)
         {
+            if (skipBoundaryEdges != null && skipBoundaryEdges.Contains(boundary[w].Edge))
+                continue;
             int a = (int)(boundary[w].Edge >> 32);
             int b = (int)(boundary[w].Edge & 0xFFFFFFFF);
             int c = boundary[w].Opposite;
@@ -578,12 +564,6 @@ public static class Mesher
             shellUvs[v] = shellUvs[v + 2] = uvs[a];
             shellUvs[v + 1] = shellUvs[v + 3] = uvs[b];
             shellTriangles.AddRange(new[] { v, v + 2, v + 3, v, v + 3, v + 1 });
-            if (shellTriangleMaterials != null)
-            {
-                int material = triangleMaterials![boundary[w].Triangle];
-                shellTriangleMaterials.Add(material);
-                shellTriangleMaterials.Add(material);
-            }
         }
 
         return new SurfaceShell
@@ -592,7 +572,6 @@ public static class Mesher
             Normals = shellNormals,
             Uvs = shellUvs,
             Triangles = shellTriangles.ToArray(),
-            TriangleMaterials = shellTriangleMaterials?.ToArray(),
         };
     }
 

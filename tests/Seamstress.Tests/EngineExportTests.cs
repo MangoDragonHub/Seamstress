@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Seamstress.Core;
 using Seamstress.Core.Editing;
+using Seamstress.Core.Geometry;
 using Seamstress.Core.IO;
 using Seamstress.Core.IO.Engines;
 using Xunit;
@@ -443,6 +444,23 @@ public class EngineExportTests : IDisposable
             max = Vector3.Max(max, point);
         }
         return (min, max);
+    }
+
+    [Fact]
+    public void ShellWallsCanSkipSewnEdges()
+    {
+        var positions = new[]
+        {
+            new Vector3(0, 0, 0), new Vector3(1, 0, 0),
+            new Vector3(1, 1, 0), new Vector3(0, 1, 0),
+        };
+        var normals = Enumerable.Repeat(Vector3.UnitZ, 4).ToArray();
+        var uvs = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+        var triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        var all = Mesher.BuildShell(positions, normals, uvs, triangles, 0.1f);
+        var skip = new HashSet<long> { 1 }; // the 0-1 boundary edge becomes a sewn seam
+        var clipped = Mesher.BuildShell(positions, normals, uvs, triangles, 0.1f, skip);
+        Assert.Equal(2, (all.Triangles.Length - clipped.Triangles.Length) / 3);
     }
 
     [Fact]

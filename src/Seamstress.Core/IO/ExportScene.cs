@@ -114,6 +114,10 @@ public sealed class ExportScene
         if (options.CorrectInsideOut)
             OrientPieces(raw, offsets, garmentMesh.Pieces, autoFlip, garment, options.IncludeHidden);
 
+        if (options.IncludeThickness && garment.ShownThicknessMm > 0)
+            return BuildPieceShells(garment, garmentMesh, document, raw, uvs, offsets, autoFlip,
+                options.IncludeHidden, garment.ShownThicknessMm * 0.001f);
+
         // Union the vertices joined by stitches; each set becomes one exported position.
         var parent = new int[total];
         for (int i = 0; i < total; i++)
@@ -204,7 +208,7 @@ public sealed class ExportScene
         if (parts.Count == 0)
             return null;
 
-        var mesh = new ExportMesh
+        return new ExportMesh
         {
             Name = garment.Name,
             Positions = positions,
@@ -212,9 +216,6 @@ public sealed class ExportScene
             Uvs = uvs,
             Parts = parts,
         };
-        if (options.IncludeThickness && garment.ShownThicknessMm > 0)
-            mesh = BuildThicknessShell(mesh, garment.ShownThicknessMm * 0.001f);
-        return mesh;
     }
 
     private static void OrientPieces(Vector3[] raw, int[] offsets, List<PieceMesh> pieces, bool[] autoFlip,
@@ -265,62 +266,131 @@ public sealed class ExportScene
         }
     }
 
-    private static ExportMesh BuildThicknessShell(ExportMesh mesh, float thickness)
+    private static ExportMesh? BuildPieceShells(Garment garment, GarmentMesh garmentMesh, Document document,
+        Vector3[] raw, Vector2[] uvs, int[] offsets, bool[] autoFlip, bool includeHidden, float thickness)
     {
-        var materials = mesh.Parts.Select(p => p.Material).Distinct().ToList();
-        var materialIndex = new Dictionary<FabricMaterial, int>();
-        for (int i = 0; i < materials.Count; i++)
-            materialIndex[materials[i]] = i;
-
-        var triangles = new List<int>();
-        var triangleMaterials = new List<int>();
-        foreach (var part in mesh.Parts)
+        var positions = new Vector3[garmentMesh.Pieces.Count][];
+        var pieceUvs = new Vector2[garmentMesh.Pieces.Count][];
+        var normals = new Vector3[garmentMesh.Pieces.Count][];
+        var triangles = new int[garmentMesh.Pieces.Count][];
+        for (int i = 0; i < garmentMesh.Pieces.Count; i++)
         {
-            int material = materialIndex[part.Material];
-            for (int t = 0; t < part.PositionIndices.Length; t += 3)
-            {
-                triangles.Add(part.PositionIndices[t]);
-                triangles.Add(part.PositionIndices[t + 1]);
-                triangles.Add(part.PositionIndices[t + 2]);
-                triangleMaterials.Add(material);
-            }
+            var pieceMesh = garmentMesh.Pieces[i];
+            var piece = garment.FindPiece(pieceMesh.PieceId)!;
+            int count = pieceMesh.VertexCount;
+            positions[i] = new Vector3[count];
+            pieceUvs[i] = new Vector2[count];
+            Array.Copy(raw, offsets[i], positions[i], 0, count);
+            Array.Copy(uvs, offsets[i], pieceUvs[i], 0, count);
+            bool flip = piece.FlipNormals ^ autoFlip[i];
+            triangles[i] = pieceMesh.ShownTriangles(flip);
+            normals[i] = Mesher.ComputeNormals(positions[i], triangles[i]);
         }
-        if (triangles.Count == 0)
-            return mesh;
 
-        var shell = Mesher.BuildShell(mesh.Positions, mesh.Normals, mesh.Uvs, triangles.ToArray(), thickness,
-            triangleMaterials.ToArray());
-        var parts = new List<ExportPart>();
-        for (int material = 0; material < materials.Count; material++)
+        // Shade across closed seams as one surface, exactly as the 3D view does. Sharp seams, such as the fur
+        // trim against the dress, keep their own normals so the two thin shells do not intersect.
+        foreach (var stitch in garmentMesh.Stitches)
         {
-            var indices = new List<int>();
-            for (int t = 0; t < shell.TriangleMaterials!.Length; t++)
-            {
-                if (shell.TriangleMaterials[t] != material)
-                    continue;
-                indices.Add(shell.Triangles[3 * t]);
-                indices.Add(shell.Triangles[3 * t + 1]);
-                indices.Add(shell.Triangles[3 * t + 2]);
-            }
-            if (indices.Count == 0)
+            var a = positions[stitch.PieceA][stitch.VertexA];
+            var b = positions[stitch.PieceB][stitch.VertexB];
+            if (Vector3.Distance(a, b) >= 0.004f)
                 continue;
+            var na = normals[stitch.PieceA][stitch.VertexA];
+            var nb = normals[stitch.PieceB][stitch.VertexB];
+            if (Vector3.Dot(na, nb) <= 0)
+                continue;
+            var sum = Vector3.Normalize(na + nb);
+            normals[stitch.PieceA][stitch.VertexA] = sum;
+            normals[stitch.PieceB][stitch.VertexB] = sum;
+        }
+
+        var partners = new Dictionary<(int Piece, int Vertex), List<(int Piece, int Vertex)>>();
+        void AddPartner((int Piece, int Vertex) from, (int Piece, int Vertex) to)
+        {
+            if (!partners.TryGetValue(from, out var list))
+                partners[from] = list = new List<(int Piece, int Vertex)>();
+            list.Add(to);
+        }
+        foreach (var stitch in garmentMesh.Stitches)
+        {
+            AddPartner((stitch.PieceA, stitch.VertexA), (stitch.PieceB, stitch.VertexB));
+            AddPartner((stitch.PieceB, stitch.VertexB), (stitch.PieceA, stitch.VertexA));
+        }
+
+        var skipWalls = new HashSet<long>[garmentMesh.Pieces.Count];
+        for (int i = 0; i < garmentMesh.Pieces.Count; i++)
+        {
+            var skip = new HashSet<long>();
+            foreach (var chain in garmentMesh.Pieces[i].EdgeChains)
+            {
+                bool closed = true;
+                foreach (int vertex in chain)
+                {
+                    if (!partners.TryGetValue((i, vertex), out var linked))
+                    {
+                        closed = false;
+                        break;
+                    }
+                    foreach (var other in linked)
+                    {
+                        if (Vector3.Distance(positions[i][vertex], positions[other.Piece][other.Vertex]) >= 0.004f)
+                        {
+                            closed = false;
+                            break;
+                        }
+                    }
+                    if (!closed)
+                        break;
+                }
+                if (!closed)
+                    continue;
+                for (int k = 0; k + 1 < chain.Length; k++)
+                {
+                    int a = chain[k], b = chain[k + 1];
+                    skip.Add(a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a);
+                }
+            }
+            skipWalls[i] = skip;
+        }
+
+        var shellPositions = new List<Vector3>();
+        var shellNormals = new List<Vector3>();
+        var shellUvs = new List<Vector2>();
+        var parts = new List<ExportPart>();
+        int offset = 0;
+        for (int i = 0; i < garmentMesh.Pieces.Count; i++)
+        {
+            var piece = garment.FindPiece(garmentMesh.Pieces[i].PieceId)!;
+            if (!piece.Visible && !includeHidden)
+                continue;
+            var shell = Mesher.BuildShell(positions[i], normals[i], pieceUvs[i], triangles[i], thickness, skipWalls[i]);
+            shellPositions.AddRange(shell.Positions);
+            shellNormals.AddRange(shell.Normals);
+            shellUvs.AddRange(shell.Uvs);
+            var indices = new int[shell.Triangles.Length];
+            for (int k = 0; k < indices.Length; k++)
+                indices[k] = shell.Triangles[k] + offset;
+            int faces = indices.Length / 3;
             parts.Add(new ExportPart
             {
-                Name = materials[material].Name,
-                Material = materials[material],
-                PositionIndices = indices.ToArray(),
-                UvIndices = indices.ToArray(),
-                FaceSizes = Enumerable.Repeat(3, indices.Count / 3).ToArray(),
-                FacePositionIndices = indices.ToArray(),
-                FaceUvIndices = indices.ToArray(),
+                Name = piece.Name,
+                Material = document.FindMaterial(piece.MaterialId) ?? DefaultMaterial,
+                PositionIndices = indices,
+                UvIndices = indices,
+                FaceSizes = Enumerable.Repeat(3, faces).ToArray(),
+                FacePositionIndices = indices,
+                FaceUvIndices = indices,
             });
+            offset += shell.Positions.Length;
         }
+        if (parts.Count == 0)
+            return null;
         return new ExportMesh
         {
-            Name = mesh.Name,
-            Positions = shell.Positions,
-            Normals = shell.Normals,
-            Uvs = shell.Uvs,
+            Name = garment.Name,
+            Positions = shellPositions.ToArray(),
+            Normals = shellNormals.ToArray(),
+            Uvs = shellUvs.ToArray(),
             Parts = parts,
         };
     }
