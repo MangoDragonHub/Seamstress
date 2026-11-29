@@ -1566,7 +1566,8 @@ public partial class AppController : INotifyPropertyChanged
     public string PathFromUrl(string url) => LocalPath(url);
 
     /// <summary>Folder the automated check writes its files into.</summary>
-    public string StartupFolderUrl => Startup.Screenshot == null ? "" : ViewportSync.ToUrl(Path.GetDirectoryName(Startup.Screenshot)!);
+    public string StartupFolderUrl => Startup.SmokeFolder != null ? ViewportSync.ToUrl(Startup.SmokeFolder)
+        : Startup.Screenshot == null ? "" : ViewportSync.ToUrl(Path.GetDirectoryName(Startup.Screenshot)!);
 
     // ---------------------------------------------------------------- session logs
 

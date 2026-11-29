@@ -674,5 +674,8 @@
   "Unity packages": "Unity パッケージ",
   "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "衣服、テクスチャ、マテリアル、エディター用インポートヘルパーを含む .unitypackage を書き出します。静的メッシュで、リギングはありません。",
   "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "GLB とすぐに使えるシーンを含む Godot 4 フォルダーを書き出します。静的メッシュで、リギングはありません。",
-  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "FBX、StandardPBR マテリアル、テクスチャを含む O3DE フォルダーを書き出します。静的メッシュで、リギングはありません。"
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "FBX、StandardPBR マテリアル、テクスチャを含む O3DE フォルダーを書き出します。静的メッシュで、リギングはありません。",
+  "&Unreal Engine (Experimental)…": "&Unreal Engine (実験的)…",
+  "Unreal Engine (Experimental)": "Unreal Engine (実験的)",
+  "Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.": "実験的: FBX、テクスチャ、Python インポートスクリプト、README を含む Unreal フォルダーを書き出します。静的メッシュで、リギングはありません。"
 }

@@ -17,6 +17,9 @@
     <!-- Shaders and the Editor importer written into Unity packages. -->
     <EmbeddedResource Include="IO\Engines\Templates\Unity\*"
       LogicalName="Seamstress.Core.IO.Engines.Templates.Unity.%(Filename)%(Extension)" />
+    <!-- The Unreal Editor import helper written into experimental Unreal bundles. -->
+    <EmbeddedResource Include="IO\Engines\Templates\Unreal\*"
+      LogicalName="Seamstress.Core.IO.Engines.Templates.Unreal.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

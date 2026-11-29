@@ -5,7 +5,7 @@ namespace Seamstress.App;
 
 public partial class AppController
 {
-    /// <summary>Writes a ready-to-import bundle for "unity", "godot" or "o3de".</summary>
+    /// <summary>Writes a ready-to-import bundle for "unity", "godot", "o3de" or "unreal".</summary>
     public bool ExportToEngine(string engine, string pathUrl, bool weld, bool activeOnly)
     {
         EngineTarget target;
@@ -14,6 +14,7 @@ public partial class AppController
             case "unity": target = EngineTarget.Unity; break;
             case "godot": target = EngineTarget.Godot; break;
             case "o3de": target = EngineTarget.O3de; break;
+            case "unreal": target = EngineTarget.Unreal; break;
             default: throw new InvalidOperationException($"Unknown engine '{engine}'.");
         }
 

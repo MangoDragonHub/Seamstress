@@ -2,8 +2,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Seamstress.Core.Model;
 
 namespace Seamstress.Core.IO.Engines;
@@ -64,7 +62,7 @@ internal static class UnityExporter
                         Encoding.UTF8.GetBytes(BuildMaterial(material, name, shaderGuid, textureGuid)));
                 }
 
-                package.AddFile(bundleRoot + "/seamstress-garment.json", Encoding.UTF8.GetBytes(BuildManifest(scene, materialNames, textures)));
+                package.AddFile(bundleRoot + "/seamstress-garment.json", Encoding.UTF8.GetBytes(EngineMaterialManifest.Build(scene, materialNames, textures)));
                 package.AddFile(bundleRoot + "/README.md", Encoding.UTF8.GetBytes(BuildReadme(scene, bundleName)));
             }
 
@@ -125,30 +123,6 @@ internal static class UnityExporter
         sb.Append("    - _Color: {r: ").Append(F(r)).Append(", g: ").Append(F(g)).Append(", b: ").Append(F(b))
           .Append(", a: ").Append(F(Math.Clamp(material.Opacity, 0f, 1f))).Append("}\n");
         return sb.ToString();
-    }
-
-    private static string BuildManifest(ExportScene scene, IReadOnlyDictionary<FabricMaterial, string> names,
-        EngineTexturePlan textures)
-    {
-        var materials = new JsonArray();
-        foreach (var material in scene.Materials())
-        {
-            var (r, g, b) = ExportScene.ParseColor(material.Color);
-            materials.Add(new JsonObject
-            {
-                ["name"] = JsonValue.Create(names[material]),
-                ["texture"] = JsonValue.Create(textures.ByMaterial.TryGetValue(material, out string? relative) ? relative : ""),
-                ["repeat"] = JsonValue.Create(material.Repeat),
-                ["opacity"] = JsonValue.Create(material.Opacity),
-                ["metallic"] = JsonValue.Create(material.Metallic),
-                ["roughness"] = JsonValue.Create(material.Roughness),
-                ["r"] = JsonValue.Create(r),
-                ["g"] = JsonValue.Create(g),
-                ["b"] = JsonValue.Create(b),
-            });
-        }
-        var root = new JsonObject { ["materials"] = materials };
-        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
     }
 
     private static string BuildReadme(ExportScene scene, string bundleName)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Numerics;
@@ -464,12 +465,82 @@ public class EngineExportTests : IDisposable
     }
 
     [Fact]
-    public void UnimplementedEngineTargetsFailClearly()
+    public void UnrealBundleContainsExperimentalImportHelper()
     {
-        var scene = Scene();
-        var options = new EngineExportOptions { BundleName = "outfit" };
-        var error = Assert.Throws<NotSupportedException>(() => EngineExport.Export(scene, EngineTarget.Unreal, _folder, options));
-        Assert.Contains("Unreal", error.Message);
-        Assert.Contains("not available yet", error.Message);
+        _ws.Document.Materials[1].Opacity = 0.5f;
+        var result = EngineExport.Export(_ws.Document, _ws.MeshFor, EngineTarget.Unreal, _folder,
+            new EngineExportOptions { BundleName = "Summer Outfit" });
+
+        Assert.Equal(EngineTarget.Unreal, result.Target);
+        Assert.Equal(Path.Combine(_folder, "Summer_Outfit"), result.OutputPath);
+        var files = Directory.GetFiles(result.OutputPath, "*", SearchOption.AllDirectories)
+            .Select(p => Path.GetRelativePath(result.OutputPath, p).Replace('\\', '/'))
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("Summer_Outfit.fbx", files);
+        Assert.Contains("README.md", files);
+        Assert.Contains("SeamstressImport.py", files);
+        Assert.Contains("seamstress-garment.json", files);
+        Assert.Contains("Textures/checker.png", files);
+
+        string fbx = Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(result.OutputPath, "Summer_Outfit.fbx")));
+        Assert.Contains("Textures/checker.png", fbx);
+        Assert.Contains("Shirt_fabric", fbx);
+        Assert.DoesNotContain(_folder, fbx);
+
+        string manifestText = File.ReadAllText(Path.Combine(result.OutputPath, "seamstress-garment.json"));
+        using var manifest = JsonDocument.Parse(manifestText);
+        var materials = manifest.RootElement.GetProperty("materials");
+        Assert.Equal(2, materials.GetArrayLength());
+        var shirt = materials.EnumerateArray().First(m => m.GetProperty("name").GetString() == "Shirt_fabric");
+        Assert.Equal("Textures/checker.png", shirt.GetProperty("texture").GetString());
+        Assert.Equal(2, shirt.GetProperty("repeat").GetSingle());
+        var skirt = materials.EnumerateArray().First(m => m.GetProperty("name").GetString() == "Skirt_fabric");
+        Assert.Equal("", skirt.GetProperty("texture").GetString());
+        Assert.Equal(0.5, skirt.GetProperty("opacity").GetDouble(), 3);
+
+        string script = File.ReadAllText(Path.Combine(result.OutputPath, "SeamstressImport.py"));
+        Assert.Contains("EXPERIMENTAL", script);
+        Assert.Contains("BUNDLE = \"Summer_Outfit\"", script);
+        Assert.Contains("unreal.AssetImportTask", script);
+        Assert.Contains("unreal.MaterialEditingLibrary", script);
+        Assert.Contains("MaterialProperty.MP_BASE_COLOR", script);
+        Assert.Contains("MaterialProperty.MP_OPACITY", script);
+        Assert.Contains("two_sided", script);
+        Assert.DoesNotContain("__BUNDLE__", script);
+
+        string readme = File.ReadAllText(Path.Combine(result.OutputPath, "README.md"));
+        Assert.Contains("Unreal Engine (Experimental)", readme);
+        Assert.Contains("Experimental", readme);
+        Assert.Contains("SeamstressImport.py", readme);
+        Assert.Contains("Python Editor Script Plugin", readme);
+
+        AssertPythonCompiles(Path.Combine(result.OutputPath, "SeamstressImport.py"));
+    }
+
+    private static void AssertPythonCompiles(string scriptPath)
+    {
+        var start = new ProcessStartInfo("python3")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.ArgumentList.Add("-m");
+        start.ArgumentList.Add("py_compile");
+        start.ArgumentList.Add(scriptPath);
+        try
+        {
+            using var process = Process.Start(start);
+            if (process == null)
+                return;
+            string stdout = process.StandardOutput.ReadToEnd();
+            string stderr = process.StandardError.ReadToEnd();
+            Assert.True(process.WaitForExit(30_000), "python3 did not finish");
+            Assert.True(process.ExitCode == 0, "python3 py_compile failed: " + stdout + stderr);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Python is optional for the test; the script is still checked for its Unreal calls above.
+        }
     }
 }

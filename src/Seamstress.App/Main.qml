@@ -292,6 +292,7 @@ ApplicationWindow {
                     MenuItem { text: tr("&Unity Package…"); onTriggered: window.startExport("unity") }
                     MenuItem { text: tr("&Godot 4 Scene…"); onTriggered: window.startExport("godot") }
                     MenuItem { text: tr("&O3DE Asset…"); onTriggered: window.startExport("o3de") }
+                    MenuItem { text: tr("&Unreal Engine (Experimental)…"); onTriggered: window.startExport("unreal") }
                     MenuSeparator {}
                     MenuItem { text: tr("Send to &MakeHuman"); onTriggered: makeHumanDialog.open() }
                 }
@@ -682,6 +683,7 @@ ApplicationWindow {
                                  : window.pendingExport === "unity" ? tr("Unity Package")
                                  : window.pendingExport === "godot" ? tr("Godot 4")
                                  : window.pendingExport === "o3de" ? tr("O3DE")
+                                 : window.pendingExport === "unreal" ? tr("Unreal Engine (Experimental)")
                                  : "glTF")
         modal: true
         anchors.centerIn: parent
@@ -708,6 +710,8 @@ ApplicationWindow {
                       ? tr("Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.")
                       : window.pendingExport === "o3de"
                       ? tr("Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.")
+                      : window.pendingExport === "unreal"
+                      ? tr("Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.")
                       : tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
             }
         }
@@ -715,7 +719,7 @@ ApplicationWindow {
             if (window.pendingExport === "unity") {
                 enginePackageDialog.currentFile = enginePackageDialog.currentFolder + "/" + App.suggestedFileName(".unitypackage")
                 enginePackageDialog.open()
-            } else if (window.pendingExport === "godot" || window.pendingExport === "o3de") {
+            } else if (window.pendingExport === "godot" || window.pendingExport === "o3de" || window.pendingExport === "unreal") {
                 engineFolderDialog.open()
             } else {
                 const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"

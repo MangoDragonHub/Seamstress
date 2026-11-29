@@ -2,7 +2,8 @@
 
 Seamstress is a garment creation tool. You draw flat pattern pieces, sew their edges together, place them around
 an avatar and let a cloth simulation drape them. The result can be exported as OBJ, glTF or FBX, as a
-ready-to-import bundle for Unity, Godot 4 or O3DE, or sent straight into MakeHuman's clothes library.
+ready-to-import bundle for Unity, Godot 4, O3DE or, experimentally, Unreal Engine 5, or sent straight into
+MakeHuman's clothes library.
 
 This guide covers everything the application does. If you are coming from Marvelous Designer or CLO, start with
 [Getting started](#getting-started) and keep [Coming from Marvelous Designer](#coming-from-marvelous-designer)
@@ -65,7 +66,8 @@ returns them to their flat arrangement at any time.
 ### 4. Save or export
 
 - **File ▸ Save** writes a `.garment.json` project you can reopen later.
-- **File ▸ Export** writes OBJ, glTF or FBX, or a game-engine bundle for Unity, Godot 4 or O3DE.
+- **File ▸ Export** writes OBJ, glTF or FBX, or a game-engine bundle for Unity, Godot 4, O3DE or Unreal
+  Engine (experimental).
 
 From here, the rest of this guide explains each area in detail, including how to draw and sew your own pieces.
 
@@ -890,7 +892,8 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 
 ## Exporting
 
-**File ▸ Export** offers three interchange formats and three game-engine bundles. Each first asks two questions:
+**File ▸ Export** offers three interchange formats and four game-engine bundles (Unreal Engine is
+experimental). Each first asks two questions:
 
 ![Export options](images/dialog-export.png)
 
@@ -906,12 +909,13 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 | **Unity package** | `.unitypackage` for Unity 2020.1 and newer. Contains the FBX, textures, double-sided cloth materials and an Editor import helper. |
 | **Godot 4 scene** | A folder with a `.glb` (textures embedded) and a `.tscn` that instances it. |
 | **O3DE asset** | A folder with an FBX, textures and StandardPBR `.material` files for O3DE 26.10. |
+| **Unreal Engine (Experimental)** | A folder with an FBX, textures, a Python Editor import script and a README for Unreal Engine 5. |
 
 All formats export the garment as it currently looks in the 3D view, with Y up. The interchange formats use
 metres (OBJ, glTF) or centimetres (FBX, that format's convention), so they import at the right size. Textures
 are copied next to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
 
-### Unity, Godot 4 and O3DE
+### Unity, Godot 4, O3DE and Unreal Engine
 
 The engine bundles are static draped meshes: they have no skeleton, rigging, animation or engine cloth data.
 Do the rigging step in your engine or DCC tool, or send the garment from a rigged avatar later. When the garment
@@ -930,9 +934,15 @@ set it.
   project's `Assets` folder, let the Asset Processor import it, and place the model with a Mesh component. The
   FBX importer creates materials from the FBX; to use the supplied StandardPBR materials with their texture,
   repeat and double-sided settings, assign them with the Material component.
+- **Unreal Engine (Experimental)** asks for a folder and creates a subfolder with an FBX, textures, a
+  `SeamstressImport.py` helper and a README. Enable Unreal's **Python Editor Script Plugin**, then choose
+  **Tools ▸ Execute Python Script** and select `SeamstressImport.py`. It imports into
+  `/Game/Seamstress/<name>`, creates double-sided materials and assigns them to matching slots. This export is
+  experimental: it has not been run in Unreal Editor, so verify the imported mesh and materials.
 
 Unity 2020.1 is the oldest supported Unity version. URP and HDRP material adaptation is best-effort; Built-in
-is the tested path. Unreal Engine export is planned but not available yet.
+is the tested path. The Unreal bundle is provided for evaluation only; its FBX and Python helper are
+syntax-checked but untested in Unreal Editor.
 
 ---
 

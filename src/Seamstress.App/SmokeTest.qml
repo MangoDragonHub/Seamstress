@@ -360,6 +360,7 @@ QtObject {
         check("export godot", App.exportToEngine("godot", folder + "/godot", true, false))
         check("export o3de", App.exportToEngine("o3de", folder + "/o3de", true, false))
         check("export unity", App.exportToEngine("unity", folder + "/smoke.unitypackage", true, false))
+        check("export unreal", App.exportToEngine("unreal", folder + "/unreal", true, false))
         App.newDocument()
         check("reopen", App.open(base + ".garment.json") && scene().pieces.length === 7)
         check("reopened with its hole", scene().pieces.filter(p => p.holes !== undefined).length === 1)

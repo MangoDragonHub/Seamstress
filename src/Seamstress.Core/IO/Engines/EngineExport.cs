@@ -26,7 +26,7 @@ public static class EngineExport
     {
         if (scene.Meshes.Count == 0)
             throw new InvalidOperationException("The engine export scene has no meshes.");
-        if (target is not (EngineTarget.Godot or EngineTarget.O3de or EngineTarget.Unity))
+        if (target is not (EngineTarget.Godot or EngineTarget.O3de or EngineTarget.Unity or EngineTarget.Unreal))
             throw new NotSupportedException($"The {target} exporter is not available yet.");
 
         string fullPath = Path.GetFullPath(outputFolder);
@@ -45,6 +45,7 @@ public static class EngineExport
         {
             EngineTarget.Godot => GodotExporter.Export(scene, bundleFolder, bundleName),
             EngineTarget.O3de => O3deExporter.Export(scene, bundleFolder, bundleName),
+            EngineTarget.Unreal => UnrealExporter.Export(scene, bundleFolder, bundleName),
             _ => throw new NotSupportedException($"The {target} exporter is not available yet."),
         };
     }

@@ -51,11 +51,13 @@ Marvelous Designer.
   texture per material.
 - **Files** – projects are readable JSON (`*.garment.json`, see [samples](samples)).
 - **Export** – OBJ, glTF 2.0 (`.glb` / `.gltf`), FBX (binary 7.4, written from scratch — no Autodesk SDK),
-  engine-ready bundles for **Unity** (2020.1+), **Godot 4** and **O3DE**, and **Send to MakeHuman**.
+  engine-ready bundles for **Unity** (2020.1+), **Godot 4**, **O3DE** and, experimentally, **Unreal Engine 5**,
+  and **Send to MakeHuman**.
 - **Game engines** – Unity packages carry textures, double-sided cloth materials and an Editor import helper;
-  Godot gets a GLB plus a scene; O3DE gets an FBX, textures and StandardPBR materials. Engine bundles match the
-  3D view, including garment thickness when enabled, and correct inside-out pieces automatically. Exported
-  garments are static draped meshes: no skeleton, rigging or animation.
+  Godot gets a GLB plus a scene; O3DE gets an FBX, textures and StandardPBR materials; Unreal gets an FBX,
+  textures and an experimental Python import helper. Engine bundles match the 3D view, including garment thickness
+  when enabled, and correct inside-out pieces automatically. Exported garments are static draped meshes: no
+  skeleton, rigging or animation.
 - **Rendering** – the 3D view is GPU accelerated and falls back to CPU rendering when it has to.
 
 ## Building

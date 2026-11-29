@@ -674,5 +674,8 @@
   "Unity packages": "Paquets Unity",
   "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "Écrit un .unitypackage avec le vêtement, les textures, les matériaux et un assistant d’importation de l’éditeur. Maillage statique ; sans rigging.",
   "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "Écrit un dossier Godot 4 avec un GLB et une scène prête à l’emploi. Maillage statique ; sans rigging.",
-  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "Écrit un dossier O3DE avec un FBX, des matériaux StandardPBR et des textures. Maillage statique ; sans rigging."
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "Écrit un dossier O3DE avec un FBX, des matériaux StandardPBR et des textures. Maillage statique ; sans rigging.",
+  "&Unreal Engine (Experimental)…": "&Unreal Engine (expérimental)…",
+  "Unreal Engine (Experimental)": "Unreal Engine (expérimental)",
+  "Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.": "Expérimental : écrit un dossier Unreal avec un FBX, des textures, un script d'import Python et un README. Maillage statique ; pas de rigging."
 }

@@ -14,6 +14,7 @@ internal sealed class StartupOptions
     public bool UvMode { get; set; }
     public bool SelectFirst { get; set; }
     public string? Screenshot { get; set; }
+    public string? SmokeFolder { get; set; }
     public string View { get; set; } = "";
     public string? Avatar { get; set; }
     public bool Smoke { get; set; }
@@ -198,7 +199,12 @@ public static class Program
                         }
                         break;
                     }
-                case "--smoke": options.Smoke = true; options.AllowLaunch = false; break;
+                case "--smoke":
+                    options.Smoke = true;
+                    options.AllowLaunch = false;
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                        options.SmokeFolder = Path.GetFullPath(args[++i]);
+                    break;
                 case "--screenshot": options.Screenshot = Path.GetFullPath(Next()); options.AllowLaunch = false; break;
                 case "--help":
                 case "-h":

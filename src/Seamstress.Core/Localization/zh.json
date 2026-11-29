@@ -674,5 +674,8 @@
   "Unity packages": "Unity 包",
   "Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.": "写入包含服装、纹理、材质和编辑器导入助手的 .unitypackage。静态网格，不含绑定。",
   "Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.": "写入包含 GLB 和现成场景的 Godot 4 文件夹。静态网格，不含绑定。",
-  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "写入包含 FBX、StandardPBR 材质和纹理的 O3DE 文件夹。静态网格，不含绑定。"
+  "Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.": "写入包含 FBX、StandardPBR 材质和纹理的 O3DE 文件夹。静态网格，不含绑定。",
+  "&Unreal Engine (Experimental)…": "&Unreal Engine（实验性）…",
+  "Unreal Engine (Experimental)": "Unreal Engine（实验性）",
+  "Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.": "实验性：写入一个 Unreal 文件夹，包含 FBX、纹理、Python 导入脚本和 README。静态网格；无骨骼绑定。"
 }
