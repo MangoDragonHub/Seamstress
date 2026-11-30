@@ -87,6 +87,30 @@ public class MeshTests
     }
 
     [Fact]
+    public void CachedShellTopologyMatchesDirectBuild()
+    {
+        var positions = new[]
+        {
+            new Vector3(0, 0, 0), new Vector3(1, 0, 0.1f), new Vector3(1, 1, -0.05f), new Vector3(0, 1, 0.02f),
+        };
+        var normals = new[] { Vector3.UnitZ, new Vector3(0.1f, 0, 1), new Vector3(-0.1f, 0.2f, 1), Vector3.UnitZ };
+        var uvs = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+        var triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        var skip = new HashSet<long> { ((long)0 << 32) | 1u };
+
+        var direct = Mesher.BuildShell(positions, normals, uvs, triangles, 0.02f, skip);
+        var topology = Mesher.BuildShellTopology(uvs, triangles, 0.02f, skip);
+        var cachedPositions = new Vector3[topology.VertexCount];
+        var cachedNormals = new Vector3[topology.VertexCount];
+        Mesher.FillShell(topology, positions, normals, cachedPositions, cachedNormals, 0.02f);
+
+        Assert.Equal(direct.Positions, cachedPositions);
+        Assert.Equal(direct.Normals, cachedNormals);
+        Assert.Equal(direct.Uvs, topology.Uvs);
+        Assert.Equal(direct.Triangles, topology.Triangles);
+    }
+
+    [Fact]
     public void ShellWithoutThicknessIsAFlatSheet()
     {
         var positions = new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(1, 1, 0) };
@@ -737,6 +761,156 @@ public class DocumentTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void SettingsKeepThePinchRadius()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-pinch-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Assert.Equal(5, new AppSettings().PinchRadiusCm);
+            new AppSettings { PinchRadiusCm = 12.5 }.Save(path);
+            Assert.Equal(12.5, AppSettings.Load(path).PinchRadiusCm);
+            Assert.Equal(5, AppSettings.Load(Path.Combine(Path.GetTempPath(), "seamstress-missing-" + Guid.NewGuid().ToString("N") + ".json")).PinchRadiusCm);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void CollisionFormsSurviveSaveAndLoad()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-collider-" + Guid.NewGuid().ToString("N") + ".garment.json");
+        try
+        {
+            var document = new Document { Name = "Puff" };
+            var garment = new Garment { Name = "Ball" };
+            document.Garments.Add(garment);
+            document.Colliders.Add(new CollisionForm
+            {
+                Name = "Stuffing",
+                Shape = CollisionShape.Capsule,
+                Position = new Vector3(1, 2, 3),
+                Rotation = new Vector3(10, 20, 30),
+                Size = new Vector3(0.2f, 0.4f, 0.2f),
+                Friction = 65,
+                GarmentId = garment.Id,
+                Visible = false,
+                Collides = false,
+            });
+            GarmentFile.Save(document, path);
+            var loaded = GarmentFile.Load(path);
+            var form = Assert.Single(loaded.Colliders);
+            Assert.Equal("Stuffing", form.Name);
+            Assert.Equal(CollisionShape.Capsule, form.Shape);
+            Assert.Equal(new Vector3(1, 2, 3), form.Position);
+            Assert.Equal(new Vector3(10, 20, 30), form.Rotation);
+            Assert.Equal(new Vector3(0.2f, 0.4f, 0.2f), form.Size);
+            Assert.Equal(65, form.Friction);
+            Assert.Equal(garment.Id, form.GarmentId);
+            Assert.False(form.Visible);
+            Assert.False(form.Collides);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        var old = GarmentFile.Deserialize("{\"format\":\"seamstress-garment\",\"version\":1,\"name\":\"Old\"}");
+        Assert.Empty(old.Colliders);
+    }
+
+    [Fact]
+    public void CollisionFormsAreUndoable()
+    {
+        var ws = new Workspace();
+        ws.AddGarment("Ball");
+        var form = ws.AddCollisionForm(CollisionShape.Sphere);
+        Assert.Single(ws.Document.Colliders);
+        Assert.Equal(form.Id, ws.SelectedColliderId);
+        ws.History.Undo();
+        Assert.Empty(ws.Document.Colliders);
+        Assert.Null(ws.SelectedColliderId);
+        ws.History.Redo();
+        var restored = Assert.Single(ws.Document.Colliders);
+        Assert.Equal(form.Id, restored.Id);
+    }
+
+    [Fact]
+    public void GarmentInflationSurvivesSaveAndLoadAndUndo()
+    {
+        var document = new Document { Name = "Inflatable" };
+        var garment = new Garment { Name = "Ball", Inflation = 60 };
+        document.Garments.Add(garment);
+        var loaded = GarmentFile.Deserialize(GarmentFile.Serialize(document));
+        Assert.Equal(60, Assert.Single(loaded.Garments).Inflation);
+
+        var ws = new Workspace();
+        var edited = ws.AddGarment("Ball");
+        ws.SetGarmentInflation(edited.Id, 50);
+        Assert.Equal(50, edited.Inflation);
+        ws.History.Undo();
+        Assert.Equal(0, ws.Document.FindGarment(edited.Id)!.Inflation);
+        ws.History.Redo();
+        Assert.Equal(50, ws.Document.FindGarment(edited.Id)!.Inflation);
+    }
+
+    [Fact]
+    public void CollisionFormFitsTheActiveGarment()
+    {
+        var ws = new Workspace();
+        var garment = ws.AddGarment("Ball");
+        ws.AddPiece(new[]
+        {
+            new Vector2(0, 0), new Vector2(40, 0), new Vector2(40, 40), new Vector2(0, 40),
+        }, "Rectangle");
+        var form = ws.AddCollisionForm(CollisionShape.Sphere);
+        Assert.Equal(garment.Id, form.GarmentId);
+        Assert.InRange(form.Size.X, 0.3f, 0.5f);
+        Assert.True(form.Position.Y > 0.8f);
+    }
+
+    [Fact]
+    public void CollisionFormUsesThe3DGizmo()
+    {
+        var ws = new Workspace();
+        ws.AddGarment("Ball");
+        ws.AddPiece(new[]
+        {
+            new Vector2(0, 0), new Vector2(40, 0), new Vector2(40, 40), new Vector2(0, 40),
+        }, "Rectangle");
+        var form = ws.AddCollisionForm(CollisionShape.Box);
+        var startPosition = form.Position;
+        var startSize = form.Size;
+
+        Assert.True(ws.BeginPlacementEdit());
+        ws.ApplyPlacementEdit(new Vector3(0.1f, 0, 0), Quaternion.Identity);
+        ws.EndPlacementEdit();
+        Assert.Equal(startPosition + new Vector3(0.1f, 0, 0), form.Position);
+        Assert.Equal("Edit collision form", ws.History.UndoName);
+
+        ws.History.Undo();
+        var restored = ws.Document.FindCollider(form.Id)!;
+        Assert.Equal(startPosition, restored.Position);
+
+        ws.SelectCollider(restored.Id);
+        Assert.True(ws.BeginPlacementEdit());
+        ws.ApplyPlacementEdit(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2));
+        ws.EndPlacementEdit();
+        var turned = ws.Document.FindCollider(form.Id)!;
+        Assert.True(MathF.Abs(turned.Rotation.Y) > 1, $"rotation {turned.Rotation}");
+
+        ws.SelectCollider(turned.Id);
+        Assert.True(ws.BeginPlacementEdit());
+        ws.ApplyPlacementScale(Vector3.Zero, 2);
+        ws.EndPlacementEdit();
+        var scaled = ws.Document.FindCollider(form.Id)!;
+        Assert.Equal(startSize * 2, scaled.Size);
+        ws.History.Undo();
+        Assert.Equal(startSize, ws.Document.FindCollider(form.Id)!.Size);
     }
 
     [Fact]

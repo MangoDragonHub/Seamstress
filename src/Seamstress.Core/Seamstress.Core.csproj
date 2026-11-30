@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +12,21 @@
     <EmbeddedResource Include="Localization\*.json" />
     <!-- The example theme and its notes, copied into the user's Themes folder at startup. -->
     <EmbeddedResource Include="..\..\Themes\*.*" LogicalName="Themes/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shaders and the Editor importer written into Unity packages. -->
+    <EmbeddedResource Include="IO\Engines\Templates\Unity\*"
+      LogicalName="Seamstress.Core.IO.Engines.Templates.Unity.%(Filename)%(Extension)" />
+    <!-- The Unreal Editor import helper written into experimental Unreal bundles. -->
+    <EmbeddedResource Include="IO\Engines\Templates\Unreal\*"
+      LogicalName="Seamstress.Core.IO.Engines.Templates.Unreal.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Portable OpenGL compute for the interactive cloth path. No vendor SDK is used. -->
+    <PackageReference Include="Silk.NET.GLFW" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
   </ItemGroup>
 
 </Project>

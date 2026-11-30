@@ -34,6 +34,8 @@ public sealed class SdfGrid
     public int Nz { get; }
     private readonly float[] _d;
 
+    internal ReadOnlySpan<float> Data => _d;
+
     private SdfGrid(Vector3 origin, float cell, int nx, int ny, int nz)
     {
         Origin = origin;
@@ -226,6 +228,47 @@ public sealed class SdfGrid
             if (dist[i] == float.MaxValue)
                 dist[i] = cell * (nx + ny + nz);
         }
+    }
+
+    /// <summary>
+    /// True when the point is closer to the surface than <paramref name="thickness"/>. The outward direction is only
+    /// computed in that case, which is the uncommon one for a settled garment.
+    /// </summary>
+    public bool SamplePenetration(Vector3 p, float thickness, out Vector3 normal, out float depth)
+    {
+        var g = (p - Origin) / Cell;
+        if (g.X < 0 || g.Y < 0 || g.Z < 0 || g.X >= Nx - 1 || g.Y >= Ny - 1 || g.Z >= Nz - 1)
+        {
+            normal = Vector3.UnitY;
+            depth = 0;
+            return false;
+        }
+        int x = (int)g.X, y = (int)g.Y, z = (int)g.Z;
+        float fx = g.X - x, fy = g.Y - y, fz = g.Z - z;
+        int i = (z * Ny + y) * Nx + x;
+        int sy = Nx, sz = Nx * Ny;
+        float c000 = _d[i], c100 = _d[i + 1], c010 = _d[i + sy], c110 = _d[i + sy + 1];
+        float c001 = _d[i + sz], c101 = _d[i + sz + 1], c011 = _d[i + sz + sy], c111 = _d[i + sz + sy + 1];
+
+        float x00 = c000 + (c100 - c000) * fx, x10 = c010 + (c110 - c010) * fx;
+        float x01 = c001 + (c101 - c001) * fx, x11 = c011 + (c111 - c011) * fx;
+        float y0 = x00 + (x10 - x00) * fy, y1 = x01 + (x11 - x01) * fy;
+        float value = y0 + (y1 - y0) * fz;
+
+        depth = thickness - value;
+        if (depth <= 0)
+        {
+            normal = Vector3.UnitY;
+            return false;
+        }
+
+        float gx = ((c100 - c000) * (1 - fy) + (c110 - c010) * fy) * (1 - fz) + ((c101 - c001) * (1 - fy) + (c111 - c011) * fy) * fz;
+        float gy = (x10 - x00) * (1 - fz) + (x11 - x01) * fz;
+        float gz = y1 - y0;
+        var grad = new Vector3(gx, gy, gz);
+        float len = grad.Length();
+        normal = len > 1e-9f ? grad / len : Vector3.UnitY;
+        return true;
     }
 
     /// <summary>Signed distance (metres) and outward direction at a point. Far outside the grid it reports "no contact".</summary>

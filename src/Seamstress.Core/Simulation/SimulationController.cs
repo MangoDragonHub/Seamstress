@@ -59,7 +59,8 @@ public sealed class SimulationController : IDisposable
 
         var active = simulated.Select(g => _workspace.MeshFor(g)).ToList();
         var obstacles = doc.Garments.Where(g => g.Visible && !simulated.Contains(g)).Select(g => _workspace.MeshFor(g)).ToList();
-        var solver = ClothSolver.Create(active, obstacles, _avatar()?.Sdf, doc.Simulation.Clone());
+        var colliders = doc.Colliders.Select(c => c.Clone()).ToList();
+        var solver = ClothSolver.Create(active, obstacles, _avatar()?.Sdf, doc.Simulation.Clone(), colliders);
         _garments.Clear();
         foreach (var g in simulated)
             _garments.Add(g.Id);
@@ -91,6 +92,10 @@ public sealed class SimulationController : IDisposable
     /// <summary>Takes hold of the simulated cloth nearest to a point in the 3D view (metres). Needs a running simulation.</summary>
     public void BeginPinch(System.Numerics.Vector3 point, float radius = 0.05f) => _runner?.Solver.BeginPinch(point, radius);
 
+    public void SetPinchRadius(float radius) => _runner?.Solver.SetPinchRadius(radius);
+
+    public int PinchedParticleCount => _runner?.Solver.PinchedParticleCount ?? 0;
+
     /// <summary>Moves the held cloth towards a new position.</summary>
     public void MovePinch(System.Numerics.Vector3 target) => _runner?.Solver.MovePinch(target);
 
@@ -112,7 +117,9 @@ public sealed class SimulationController : IDisposable
             _runner = null;
             _garments.Clear();
             _workspace.History.Commit();
-            return runner.Error;
+            string? error = runner.Error;
+            runner.Solver.Dispose();
+            return error;
         }
         finally
         {
@@ -120,5 +127,14 @@ public sealed class SimulationController : IDisposable
         }
     }
 
-    public void Dispose() => _runner?.Dispose();
+    public void Dispose()
+    {
+        var runner = _runner;
+        _runner = null;
+        if (runner == null)
+            return;
+        runner.Stop();
+        runner.Solver.Dispose();
+        runner.Dispose();
+    }
 }

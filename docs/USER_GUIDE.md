@@ -1,8 +1,9 @@
 # Seamstress User Guide
 
 Seamstress is a garment creation tool. You draw flat pattern pieces, sew their edges together, place them around
-an avatar and let a cloth simulation drape them. The result can be exported as OBJ, glTF or FBX, or sent straight
-into MakeHuman's clothes library.
+an avatar and let a cloth simulation drape them. The result can be exported as OBJ, glTF or FBX, as a
+ready-to-import bundle for Unity, Godot 4, O3DE or, experimentally, Unreal Engine 5, or sent straight into
+MakeHuman's clothes library.
 
 This guide covers everything the application does. If you are coming from Marvelous Designer or CLO, start with
 [Getting started](#getting-started) and keep [Coming from Marvelous Designer](#coming-from-marvelous-designer)
@@ -65,7 +66,8 @@ returns them to their flat arrangement at any time.
 ### 4. Save or export
 
 - **File ▸ Save** writes a `.garment.json` project you can reopen later.
-- **File ▸ Export** writes OBJ, glTF or FBX for other applications.
+- **File ▸ Export** writes OBJ, glTF or FBX, or a game-engine bundle for Unity, Godot 4, O3DE or Unreal
+  Engine (experimental).
 
 From here, the rest of this guide explains each area in detail, including how to draw and sew your own pieces.
 
@@ -154,7 +156,7 @@ maps what you already know to where it lives here.
 | Freeze / deactivate a garment | Not needed: only the *active* garment is simulated. Everything else holds still unless you link it |
 | Layers (which garment is on top) | Order of simulation: simulate the inner garment first, then the outer one |
 | Avatar | **Avatar** menu: built-in mannequin, MakeHuman base mesh, or your own OBJ |
-| Export OBJ / FBX / glTF | **File ▸ Export** |
+| Export OBJ / FBX / glTF / game engines | **File ▸ Export** |
 
 ### Differences to be aware of
 
@@ -481,7 +483,7 @@ from outside faces the wrong way: select it and press **Invert Normals** under *
 Properties (also in the Edit menu and the right-click menu). This turns its faces round without changing its
 shape, its drape or the simulation, and it is one undo step. With several pieces selected each one is turned
 round, and Properties shows how many of them are inverted. The setting is saved with the project and applies
-to every export: OBJ, glTF, FBX and Send to MakeHuman.
+to every export, including the game-engine bundles, and to Send to MakeHuman.
 
 ### Moving, rotating and scaling pieces
 
@@ -543,7 +545,10 @@ body.
   down against the body, but not drag it through.
 - While Pinch is on, Ctrl+drag orbits the camera, Shift+drag pans, and the move/rotate handles are hidden. Turn
   Pinch off to get them back.
-- About 5 cm of cloth around the cursor is held; cloth further away is moved only by the fabric pulling on it.
+- About 5 cm of cloth around the cursor is held by default; cloth further away is moved only by the fabric pulling on it.
+- The ring under the cursor shows the area Pinch will hold. Change its size in **Preferences ▸ Viewport**, or hover over
+  the cloth and press **[** or **]** to make it smaller or larger. A smaller area is easier to use for lining up seam
+  edges without dragging the surrounding cloth; a larger one smooths a broader area.
 - Only garments that are being simulated can be pinched. If another garment is the active one and a simulation
   is already running, stop it first or tick **All garments**.
 
@@ -598,6 +603,8 @@ mesh, which makes the old vertex numbers meaningless, so those edits remove the 
 2. **Draping.** Once the seams are closed, gravity acts and the cloth settles. It keeps simulating until you
    press **Simulate** again.
 
+While the cloth is settling, the solver runs as fast as the machine allows, so a drape can finish sooner than
+real time. Once the cloth is calm it drops back to normal real-time speed, and pinching always runs in real time.
 The status bar shows the particle count and the time per step while it runs.
 
 ### Which garments are simulated
@@ -618,6 +625,39 @@ the inner one first (the skirt), then select the outer one (the shirt) and simul
 the shirt drapes over it. Simulating both together also works when the outer garment starts further from the
 body, as the built-in garments do.
 
+### Collision forms
+
+A collision form is a rigid shape that pushes cloth away from itself while a simulation runs. Use one as a
+mould: wrap a garment around it, then hide the ghost and keep the form colliding to hold the shape.
+
+- Add a **Sphere**, **Capsule** or **Box** from **Simulation ▸ Collision Forms**, or from the
+  **Collision Forms** section at the bottom of Layers.
+- A new form is fitted to the active garment and set to affect that garment. Change **Affects** to
+  **All garments** to use it as a shared dress form.
+- A form is drawn as a translucent ghost. **Visible** hides the ghost; it still collides. Turn **Collides** off
+  to stop the collision itself.
+- Click a form's ghost in the 3D view or its row in Layers to select it. The normal 3D handles move (arrows),
+  rotate (rings) and scale (boxes) it; the same values are in Properties.
+- **Friction** controls how strongly the form grips the cloth, from 0% (slippery) to 100% (grippy).
+- Forms are saved with the project and are not included in OBJ, glTF, FBX, game-engine or MakeHuman exports.
+
+To make a stuffed puff ball stay round:
+
+1. Select the ball garment and add a sphere collision form. It is centred and sized to the garment; use
+   **Fit to Active Garment** or adjust the position and diameter if needed.
+2. Simulate the ball. The seams close and the cloth wraps around the sphere.
+3. Hide the form's ghost, leave **Collides** on, and simulate the rest of the outfit or export it. The ball
+   keeps its shape, but the form is not exported.
+
+The form is a rigid mould, not soft stuffing: the ball will not squash unless you move or resize the form.
+The garment must be closed enough around it; an open stuffing hole may let the form show through in the 3D
+view.
+
+For a soft, squishy ball without a mould, use the selected garment's **Inflation** slider under
+**Simulation** in Properties. It pressurises a closed garment like a balloon once its seams have closed.
+0% turns it off; higher values make a firmer puff. The faces should point outward—use **View ▸ 3D: Normal
+Direction** to check them, and **Invert Normals** in Properties if needed.
+
 ### Simulation settings
 
 At the bottom of the Properties panel, under **Simulation**:
@@ -630,6 +670,7 @@ At the bottom of the Properties panel, under **Simulation**:
 | **Speed** | Slow motion or fast forward. |
 | **Cloth-to-cloth collision** | Keeps cloth from passing through itself and other garments. Turning it off roughly halves simulation time. |
 | **Ground plane** | Whether cloth stops at the floor. |
+| **Inflation** | Soft air pressure inside the selected garment, 0–100%. It starts after its seams close and needs an outward-facing closed shape. |
 
 ### Good to know
 
@@ -662,6 +703,10 @@ colour).
 | Link for simulation | The **⇄** button on a garment row (see [Simulation](#which-garments-are-simulated)) |
 | Add | **+ Garment** and **+ Group** at the bottom |
 | Delete | **Delete** at the bottom, the Delete key, or right-click ▸ **Delete** |
+
+The **Collision Forms** section below the layer list holds the scene's collision forms. Add one with the
+**+ Collision Form** button; click a form's row to select it and edit it in Properties. The eye hides its ghost
+without turning off collision, and **✕** deletes it. See [Collision forms](#collision-forms).
 
 Each garment row also shows its face count.
 
@@ -849,7 +894,8 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 
 ## Exporting
 
-**File ▸ Export** offers three formats. Each first asks two questions:
+**File ▸ Export** offers three interchange formats and four game-engine bundles (Unreal Engine is
+experimental). Each first asks two questions:
 
 ![Export options](images/dialog-export.png)
 
@@ -862,10 +908,43 @@ A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/ts
 | **Wavefront OBJ** | `.obj` plus `.mtl`. One object per garment, one group per piece. Keeps quads. |
 | **glTF 2.0** | `.glb` (single file, textures embedded) or `.gltf` + `.bin`, chosen by the file name. Triangles only. |
 | **FBX** | Binary FBX 7.4. Geometry, normals, UVs and materials; no skeleton or animation. Keeps quads. |
+| **Unity package** | `.unitypackage` for Unity 2020.1 and newer. Contains the FBX, textures, double-sided cloth materials and an Editor import helper. |
+| **Godot 4 scene** | A folder with a `.glb` (textures embedded) and a `.tscn` that instances it. |
+| **O3DE asset** | A folder with an FBX, textures and StandardPBR `.material` files for O3DE 26.10. |
+| **Unreal Engine (Experimental)** | A folder with an FBX, textures, a Python Editor import script and a README for Unreal Engine 5. |
 
-All formats export the garment as it currently looks in the 3D view, with Y up. OBJ and glTF are in metres; FBX
-is in centimetres, which is that format's convention, so it imports at the right size. Textures are copied next
-to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+All formats export the garment as it currently looks in the 3D view, with Y up. The interchange formats use
+metres (OBJ, glTF) or centimetres (FBX, that format's convention), so they import at the right size. Textures
+are copied next to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+
+### Unity, Godot 4, O3DE and Unreal Engine
+
+The engine bundles are static draped meshes: they have no skeleton, rigging, animation or engine cloth data.
+Do the rigging step in your engine or DCC tool, or send the garment from a rigged avatar later. When the garment
+has thickness enabled, the bundle includes the same thick shell the 3D view shows. Pieces whose surface faces
+inward are turned outward automatically for engine bundles; a piece with **Invert Normals** set is left as you
+set it.
+
+- **Unity** asks for a `.unitypackage` file. Import it with **Assets ▸ Import Package ▸ Custom Package**. The
+  included Editor helper sets the model units and material import settings, assigns the generated materials,
+  and adapts them to the project's Built-in, URP or HDRP render pipeline. If the model still shows Unity's
+  generated materials, run **Tools ▸ Seamstress ▸ Reimport Garment Assets**.
+- **Godot 4** asks for a folder and creates a subfolder named after the project or garment. Copy it into your
+  project (for example `res://garments/…`), let Godot import the GLB, then open the `.tscn` or drag the `.glb`
+  into a scene. Materials, double-sided rendering, opacity and texture repeat come from the GLB.
+- **O3DE** asks for a folder and creates a subfolder named after the project or garment. Copy it into your
+  project's `Assets` folder, let the Asset Processor import it, and place the model with a Mesh component. The
+  FBX importer creates materials from the FBX; to use the supplied StandardPBR materials with their texture,
+  repeat and double-sided settings, assign them with the Material component.
+- **Unreal Engine (Experimental)** asks for a folder and creates a subfolder with an FBX, textures, a
+  `SeamstressImport.py` helper and a README. Enable Unreal's **Python Editor Script Plugin**, then choose
+  **Tools ▸ Execute Python Script** and select `SeamstressImport.py`. It imports into
+  `/Game/Seamstress/<name>`, creates double-sided materials and assigns them to matching slots. This export is
+  experimental: it has not been run in Unreal Editor, so verify the imported mesh and materials.
+
+Unity 2020.1 is the oldest supported Unity version. URP and HDRP material adaptation is best-effort; Built-in
+is the tested path. The Unreal bundle is provided for evaluation only; its FBX and Python helper are
+syntax-checked but untested in Unreal Editor.
 
 ---
 
@@ -951,6 +1030,7 @@ MakeHuman's body.
 | Viewport | **Grid size** | The size of one square of the ground grid in the 3D view. 10 cm by default, 4 in with imperial units. |
 | Viewport | **Snap step** | The step a piece snaps to when you hold Shift while dragging a move arrow in the 3D view. Starts the same as the grid size; set it smaller for finer steps. |
 | Viewport | **Mouse Sensitivity** | How fast the 3D camera follows the mouse when you drag to orbit or pan. 100% is the usual speed; lower it for finer control, raise it to cover more ground per swipe. |
+| Viewport | **Pinch size** | How much cloth around the cursor Pinch holds, 5 cm by default. Smaller holds less cloth for finer control, for example when lining up seam edges; larger smooths a broad area. The ring under the cursor shows the size, and **[** / **]** change it from the 3D view. |
 | MakeHuman | **User data folder** | MakeHuman's own data folder, the one containing `data/clothes` (for example `~/makehuman/v1py3`). |
 | MakeHuman | **Base mesh** | MakeHuman's `base.obj`, found in its `data/3dobjs` folder. |
 | MakeHuman | **Launch command** | Optional. If set, MakeHuman is started after *Send to MakeHuman* when it is not already running. |
@@ -1074,6 +1154,7 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 | 1 / 3 / Ctrl+1 | 3D view from the front / side / back (number row or keypad) |
 | 5 | Orthographic 3D view on or off (number row or keypad) |
 | G | Turn Pinch on or off in the 3D view |
+| [ / ] | Make the Pinch area smaller / larger in the 3D view |
 | X | Turn Rip on or off in the 3D view |
 | Space | Start or stop simulation |
 | Enter | Finish the polygon being drawn; cut the bands previewed with Inset Band; sew the edges chosen with a box |

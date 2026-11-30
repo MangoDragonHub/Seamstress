@@ -486,59 +486,116 @@ public static class Mesher
     /// thickness of 0 gives a flat two-sided sheet: both surfaces, a hair apart so they do not flicker, and no walls.
     /// </summary>
     public static SurfaceShell BuildShell(Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, float thickness)
-    {
-        int count = positions.Length;
-        bool flat = thickness <= 0;
-        float half = MathF.Max(thickness, 0.0001f) * 0.5f;
+        => BuildShell(positions, normals, uvs, triangles, thickness, null);
 
-        // Edges that belong to exactly one triangle are the boundary; remember the third corner so the wall normal
-        // can point away from the cloth.
-        var edges = new Dictionary<long, (int Count, int Opposite)>();
-        void AddEdge(int a, int b, int c)
+    /// <summary>Topology of a cloth shell: the parts that only change when the piece's shape or UVs change.</summary>
+    public sealed class ShellTopology
+    {
+        public required int Count { get; init; }
+        public required int[] WallA { get; init; }
+        public required int[] WallB { get; init; }
+        public required int[] WallC { get; init; }
+        public required int[] Triangles { get; init; }
+        public required Vector2[] Uvs { get; init; }
+        public int VertexCount => Uvs.Length;
+    }
+
+    /// <summary>Builds the static part of a cloth shell, so a moving drape only has to rewrite positions and normals.</summary>
+    public static ShellTopology BuildShellTopology(Vector2[] uvs, int[] triangles, float thickness, HashSet<long>? skipBoundaryEdges = null)
+    {
+        int count = uvs.Length;
+        bool flat = thickness <= 0;
+        var edges = new Dictionary<long, (int Count, int Opposite)>(triangles.Length);
+        for (int t = 0; t < triangles.Length; t += 3)
+        {
+            int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
+            Add(a, b, c);
+            Add(b, c, a);
+            Add(c, a, b);
+        }
+        void Add(int a, int b, int c)
         {
             long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
             edges[key] = edges.TryGetValue(key, out var edge) ? (edge.Count + 1, edge.Opposite) : (1, c);
         }
+
+        var wallA = new List<int>();
+        var wallB = new List<int>();
+        var wallC = new List<int>();
+        if (!flat)
+        {
+            foreach (var (edge, value) in edges)
+            {
+                if (value.Count != 1 || (skipBoundaryEdges != null && skipBoundaryEdges.Contains(edge)))
+                    continue;
+                wallA.Add((int)(edge >> 32));
+                wallB.Add((int)(edge & 0xFFFFFFFF));
+                wallC.Add(value.Opposite);
+            }
+        }
+
+        int wallStart = count * 2;
+        var shellUvs = new Vector2[wallStart + wallA.Count * 4];
+        var shellTriangles = new int[triangles.Length * 2 + wallA.Count * 6];
+        for (int i = 0; i < count; i++)
+        {
+            shellUvs[i] = uvs[i];
+            shellUvs[count + i] = uvs[i];
+        }
+        int at = 0;
         for (int t = 0; t < triangles.Length; t += 3)
         {
             int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
-            AddEdge(a, b, c);
-            AddEdge(b, c, a);
-            AddEdge(c, a, b);
+            shellTriangles[at++] = a;
+            shellTriangles[at++] = b;
+            shellTriangles[at++] = c;
+            shellTriangles[at++] = count + a;
+            shellTriangles[at++] = count + c;
+            shellTriangles[at++] = count + b;
         }
-        var boundary = flat ? new List<(long Edge, int Opposite)>()
-            : edges.Where(e => e.Value.Count == 1).Select(e => (Edge: e.Key, Opposite: e.Value.Opposite)).ToList();
+        for (int w = 0; w < wallA.Count; w++)
+        {
+            int a = wallA[w], b = wallB[w];
+            int v = wallStart + w * 4;
+            shellUvs[v] = shellUvs[v + 2] = uvs[a];
+            shellUvs[v + 1] = shellUvs[v + 3] = uvs[b];
+            shellTriangles[at++] = v;
+            shellTriangles[at++] = v + 2;
+            shellTriangles[at++] = v + 3;
+            shellTriangles[at++] = v;
+            shellTriangles[at++] = v + 3;
+            shellTriangles[at++] = v + 1;
+        }
+        return new ShellTopology
+        {
+            Count = count,
+            WallA = wallA.ToArray(),
+            WallB = wallB.ToArray(),
+            WallC = wallC.ToArray(),
+            Triangles = shellTriangles,
+            Uvs = shellUvs,
+        };
+    }
 
+    /// <summary>Writes a drape into an existing shell, reusing the topology's precomputed indices and UVs.</summary>
+    public static void FillShell(ShellTopology topology, Vector3[] positions, Vector3[] normals, Vector3[] shellPositions, Vector3[] shellNormals, float thickness)
+    {
+        int count = topology.Count;
+        float half = MathF.Max(thickness, 0.0001f) * 0.5f;
         int wallStart = count * 2;
-        var shellPositions = new Vector3[wallStart + boundary.Count * 4];
-        var shellNormals = new Vector3[shellPositions.Length];
-        var shellUvs = new Vector2[shellPositions.Length];
-        var shellTriangles = new List<int>(triangles.Length * 2 + boundary.Count * 6);
         for (int i = 0; i < count; i++)
         {
             shellPositions[i] = positions[i] + normals[i] * half;
             shellNormals[i] = normals[i];
-            shellUvs[i] = uvs[i];
             shellPositions[count + i] = positions[i] - normals[i] * half;
             shellNormals[count + i] = -normals[i];
-            shellUvs[count + i] = uvs[i];
         }
-        for (int t = 0; t < triangles.Length; t += 3)
+        var wallA = topology.WallA;
+        var wallB = topology.WallB;
+        var wallC = topology.WallC;
+        for (int w = 0; w < wallA.Length; w++)
         {
-            int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
-            shellTriangles.Add(a);
-            shellTriangles.Add(b);
-            shellTriangles.Add(c);
-            shellTriangles.Add(count + a);
-            shellTriangles.Add(count + c);
-            shellTriangles.Add(count + b);
-        }
-
-        for (int w = 0; w < boundary.Count; w++)
-        {
-            int a = (int)(boundary[w].Edge >> 32);
-            int b = (int)(boundary[w].Edge & 0xFFFFFFFF);
-            int c = boundary[w].Opposite;
+            int a = wallA[w], b = wallB[w], c = wallC[w];
             var tangent = positions[b] - positions[a];
             if (tangent.LengthSquared() < 1e-12f)
                 continue;
@@ -547,30 +604,42 @@ public static class Mesher
             var side = face.LengthSquared() > 1e-12f ? Vector3.Normalize(Vector3.Cross(tangent, Vector3.Normalize(face))) : Vector3.UnitY;
             if (Vector3.Dot(side, (positions[a] + positions[b]) * 0.5f - positions[c]) < 0)
                 side = -side;
-
             int v = wallStart + w * 4;
             shellPositions[v] = positions[a] + normals[a] * half;
             shellPositions[v + 1] = positions[b] + normals[b] * half;
             shellPositions[v + 2] = positions[a] - normals[a] * half;
             shellPositions[v + 3] = positions[b] - normals[b] * half;
             shellNormals[v] = shellNormals[v + 1] = shellNormals[v + 2] = shellNormals[v + 3] = side;
-            shellUvs[v] = shellUvs[v + 2] = uvs[a];
-            shellUvs[v + 1] = shellUvs[v + 3] = uvs[b];
-            shellTriangles.AddRange(new[] { v, v + 2, v + 3, v, v + 3, v + 1 });
         }
+    }
 
+    /// <param name="skipBoundaryEdges">Optional vertex-pair keys whose boundary walls should be omitted, such as sewn seams.</param>
+    public static SurfaceShell BuildShell(Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, float thickness,
+        HashSet<long>? skipBoundaryEdges)
+    {
+        var topology = BuildShellTopology(uvs, triangles, thickness, skipBoundaryEdges);
+        var shellPositions = new Vector3[topology.VertexCount];
+        var shellNormals = new Vector3[topology.VertexCount];
+        FillShell(topology, positions, normals, shellPositions, shellNormals, thickness);
         return new SurfaceShell
         {
             Positions = shellPositions,
             Normals = shellNormals,
-            Uvs = shellUvs,
-            Triangles = shellTriangles.ToArray(),
+            Uvs = topology.Uvs,
+            Triangles = topology.Triangles,
         };
     }
 
     public static Vector3[] ComputeNormals(Vector3[] positions, int[] triangles)
     {
         var normals = new Vector3[positions.Length];
+        ComputeNormals(positions, triangles, normals);
+        return normals;
+    }
+
+    public static void ComputeNormals(Vector3[] positions, int[] triangles, Vector3[] normals)
+    {
+        Array.Clear(normals);
         for (int t = 0; t < triangles.Length; t += 3)
         {
             int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
@@ -584,6 +653,5 @@ public static class Mesher
             float len = normals[i].Length();
             normals[i] = len > 1e-12f ? normals[i] / len : Vector3.UnitZ;
         }
-        return normals;
     }
 }

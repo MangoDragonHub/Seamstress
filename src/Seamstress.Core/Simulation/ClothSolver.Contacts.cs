@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Seamstress.Core.Simulation;
 
@@ -14,6 +15,7 @@ public sealed partial class ClothSolver
         public int Particle;
         public int Triangle;
         public float Side;
+        public float Separation;
     }
 
     private int[] _tris = Array.Empty<int>();
@@ -28,6 +30,8 @@ public sealed partial class ClothSolver
     private int[] _bucketItems = Array.Empty<int>();
     private int[] _triStamp = Array.Empty<int>();
     private int[] _triPiece = Array.Empty<int>();
+    private Vector3[] _triMin = Array.Empty<Vector3>();
+    private Vector3[] _triMax = Array.Empty<Vector3>();
     private Vector2[] _triRest = Array.Empty<Vector2>();
     private Vector2[] _rest2D = Array.Empty<Vector2>();
 
@@ -45,6 +49,8 @@ public sealed partial class ClothSolver
     {
         _tris = triangles;
         _triStamp = new int[triangles.Length / 3];
+        _triMin = new Vector3[triangles.Length / 3];
+        _triMax = new Vector3[triangles.Length / 3];
         int n = Positions.Length;
         _rest2D = new Vector2[n];
         foreach (var piece in Pieces)
@@ -118,7 +124,7 @@ public sealed partial class ClothSolver
         => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) & mask;
 
     /// <summary>Finds the particle-triangle pairs close enough to touch before the next search.</summary>
-    private void FindContacts()
+    private void FindContacts(float margin = ContactMargin)
     {
         _contactCount = 0;
         var x = Positions;
@@ -126,7 +132,6 @@ public sealed partial class ClothSolver
         if (triCount == 0)
             return;
 
-        const float margin = ContactMargin;
         float cell = MathF.Max(0.04f, margin);
         float inv = 1f / cell;
         int size = 1024;
@@ -146,11 +151,24 @@ public sealed partial class ClothSolver
             int total = 0;
             for (int t = 0; t < triCount; t++)
             {
-                var a = x[_tris[3 * t]];
-                var b = x[_tris[3 * t + 1]];
-                var c = x[_tris[3 * t + 2]];
-                var lo = (Vector3.Min(a, Vector3.Min(b, c)) - new Vector3(margin)) * inv;
-                var hi = (Vector3.Max(a, Vector3.Max(b, c)) + new Vector3(margin)) * inv;
+                Vector3 min, max;
+                if (pass == 0)
+                {
+                    var a = x[_tris[3 * t]];
+                    var b = x[_tris[3 * t + 1]];
+                    var c = x[_tris[3 * t + 2]];
+                    min = Vector3.Min(a, Vector3.Min(b, c));
+                    max = Vector3.Max(a, Vector3.Max(b, c));
+                    _triMin[t] = min;
+                    _triMax[t] = max;
+                }
+                else
+                {
+                    min = _triMin[t];
+                    max = _triMax[t];
+                }
+                var lo = (min - new Vector3(margin)) * inv;
+                var hi = (max + new Vector3(margin)) * inv;
                 int x0 = (int)MathF.Floor(lo.X), x1 = (int)MathF.Floor(hi.X);
                 int y0 = (int)MathF.Floor(lo.Y), y1 = (int)MathF.Floor(hi.Y);
                 int z0 = (int)MathF.Floor(lo.Z), z1 = (int)MathF.Floor(hi.Z);
@@ -201,6 +219,14 @@ public sealed partial class ClothSolver
                 int ia = _tris[3 * t], ib = _tris[3 * t + 1], ic = _tris[3 * t + 2];
                 if (_invMass[p] == 0 && _invMass[ia] == 0 && _invMass[ib] == 0 && _invMass[ic] == 0)
                     continue;
+                // Cheap reject against the triangle's box before the exact point-triangle test.
+                var triMin = _triMin[t];
+                var triMax = _triMax[t];
+                float dx = pos.X < triMin.X ? triMin.X - pos.X : pos.X > triMax.X ? pos.X - triMax.X : 0f;
+                float dy = pos.Y < triMin.Y ? triMin.Y - pos.Y : pos.Y > triMax.Y ? pos.Y - triMax.Y : 0f;
+                float dz = pos.Z < triMin.Z ? triMin.Z - pos.Z : pos.Z > triMax.Z ? pos.Z - triMax.Z : 0f;
+                if (dx * dx + dy * dy + dz * dz > reach)
+                    continue;
                 var q = SdfGrid.ClosestPointOnTriangle(pos, x[ia], x[ib], x[ic]);
                 var r = pos - q;
                 float distance2 = r.LengthSquared();
@@ -221,12 +247,13 @@ public sealed partial class ClothSolver
                 // Remember which face of the triangle the particle is on; it has to stay there for as long as the
                 // pair remains close, even if it gets pushed through for a moment.
                 long key = (long)p * triCount + t;
-                if (!_sides.TryGetValue(key, out float side))
-                    side = height >= 0 ? 1f : -1f;
-                _sidesNext[key] = side;
+                ref float sideRef = ref CollectionsMarshal.GetValueRefOrAddDefault(_sides, key, out bool known);
+                float side = known ? sideRef : height >= 0 ? 1f : -1f;
+                CollectionsMarshal.GetValueRefOrAddDefault(_sidesNext, key, out _) = side;
                 if (_contactCount == _contacts.Length)
                     Array.Resize(ref _contacts, Math.Max(1024, _contacts.Length * 2));
-                _contacts[_contactCount++] = new Contact { Particle = p, Triangle = t, Side = side };
+                float separation = 0.5f * (_clothThickness[p] + (_clothThickness[ia] + _clothThickness[ib] + _clothThickness[ic]) / 3f) + ContactGap;
+                _contacts[_contactCount++] = new Contact { Particle = p, Triangle = t, Side = side, Separation = separation };
             }
         }
         (_sides, _sidesNext) = (_sidesNext, _sides);
@@ -250,7 +277,7 @@ public sealed partial class ClothSolver
             var q = SdfGrid.ClosestPointOnTriangle(x[p], x[ia], x[ib], x[ic], out float wa, out float wb, out float wc);
             var r = x[p] - q;
             float height = Vector3.Dot(r, normal);
-            float separation = 0.5f * (_clothThickness[p] + (_clothThickness[ia] + _clothThickness[ib] + _clothThickness[ic]) / 3f) + ContactGap;
+            float separation = contact.Separation;
             // Only when the particle is over the triangle itself; beside it, the neighbouring triangle is in charge.
             if ((r - normal * height).LengthSquared() > separation * separation)
                 continue;

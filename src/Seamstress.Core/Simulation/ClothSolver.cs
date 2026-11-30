@@ -43,19 +43,26 @@ public sealed partial class ClothSolver
     private readonly int[] _pieceOf;
 
     private int[] _ca = Array.Empty<int>(), _cb = Array.Empty<int>();
-    private float[] _rest = Array.Empty<float>(), _compliance = Array.Empty<float>();
+    private float[] _rest = Array.Empty<float>(), _compliance = Array.Empty<float>(), _cw = Array.Empty<float>();
     private int[] _sa = Array.Empty<int>(), _sb = Array.Empty<int>();
+    private float[] _sw = Array.Empty<float>();
     private int[] _ha = Array.Empty<int>(), _hb = Array.Empty<int>(); // bending across seams
-    private float[] _hrest = Array.Empty<float>(), _hcompliance = Array.Empty<float>();
+    private float[] _hrest = Array.Empty<float>(), _hcompliance = Array.Empty<float>(), _hw = Array.Empty<float>();
     private Vector3[] _pieceShift = Array.Empty<Vector3>();
     private int[] _pieceStitches = Array.Empty<int>();
     private int[] _garmentOfPiece = Array.Empty<int>();
     private float[] _sewing = Array.Empty<float>();   // per garment: 1 while its seams are far apart, 0 once sewn
+    private bool _anySewing;
+    private float[] _inflation = Array.Empty<float>();
+    private bool _hasInflation;
+    private Vector3[] _inflationCentre = Array.Empty<Vector3>();
+    private int[] _inflationCount = Array.Empty<int>();
     private float[] _gap = Array.Empty<float>();
     private float[] _bestGap = Array.Empty<float>();
     private int[] _stalled = Array.Empty<int>();
     private bool[] _sewn = Array.Empty<bool>();
     private const int StallFrames = 45;
+
 
     public IReadOnlyList<ClothPiece> Pieces { get; }
     public SdfGrid? Collider { get; }
@@ -92,14 +99,16 @@ public sealed partial class ClothSolver
     /// stay frozen but that the simulated cloth may collide with.
     /// </summary>
     public static ClothSolver Create(IReadOnlyList<GarmentMesh> simulated, IReadOnlyList<GarmentMesh> obstacles,
-        SdfGrid? collider, SimulationSettings settings)
+        SdfGrid? collider, SimulationSettings settings, IReadOnlyList<CollisionForm>? colliders = null)
     {
         var pieces = new List<ClothPiece>();
         int count = 0;
         var offsets = new Dictionary<PieceMesh, int>();
+        var garmentIds = new Dictionary<string, int>();
         int garmentCount = 0;
         void Register(GarmentMesh garmentMesh, bool isSimulated)
         {
+            garmentIds[garmentMesh.Garment.Id] = garmentCount;
             foreach (var mesh in garmentMesh.Pieces)
             {
                 var piece = garmentMesh.Garment.FindPiece(mesh.PieceId)!;
@@ -290,6 +299,18 @@ public sealed partial class ClothSolver
         }
 
         solver._garmentOfPiece = pieces.Select(p => p.Garment).ToArray();
+        solver.SetCollisionForms(colliders, garmentIds);
+        var inflation = new float[garmentCount];
+        int inflationIndex = 0;
+        foreach (var g in simulated)
+            inflation[inflationIndex++] = Math.Clamp(g.Garment.Inflation, 0, 100);
+        foreach (var g in obstacles)
+            if (inflationIndex < inflation.Length)
+                inflation[inflationIndex++] = 0;
+        solver._inflation = inflation;
+        solver._hasInflation = inflation.Any(v => v > 0);
+        solver._inflationCentre = new Vector3[garmentCount];
+        solver._inflationCount = new int[garmentCount];
         solver._sewing = new float[garmentCount];
         solver._gap = new float[garmentCount];
         solver._bestGap = Enumerable.Repeat(float.MaxValue, garmentCount).ToArray();
@@ -307,7 +328,75 @@ public sealed partial class ClothSolver
         solver._hcompliance = hcompliance.ToArray();
         solver._sa = sa.ToArray();
         solver._sb = sb.ToArray();
+        solver.PrepareConstraints();
         return solver;
+    }
+
+    /// <summary>
+    /// Precomputes the inverse-mass sum of every constraint and drops pairs where neither side can move. Both inputs
+    /// are fixed for the life of the solver, so this removes work from every substep without changing the result.
+    /// </summary>
+    private void PrepareConstraints()
+    {
+        var ca = new List<int>(_ca.Length);
+        var cb = new List<int>(_ca.Length);
+        var rest = new List<float>(_ca.Length);
+        var compliance = new List<float>(_ca.Length);
+        var cw = new List<float>(_ca.Length);
+        for (int c = 0; c < _ca.Length; c++)
+        {
+            float w = _invMass[_ca[c]] + _invMass[_cb[c]];
+            if (w == 0)
+                continue;
+            ca.Add(_ca[c]);
+            cb.Add(_cb[c]);
+            rest.Add(_rest[c]);
+            compliance.Add(_compliance[c]);
+            cw.Add(w);
+        }
+        _ca = ca.ToArray();
+        _cb = cb.ToArray();
+        _rest = rest.ToArray();
+        _compliance = compliance.ToArray();
+        _cw = cw.ToArray();
+
+        var sa = new List<int>(_sa.Length);
+        var sb = new List<int>(_sa.Length);
+        var sw = new List<float>(_sa.Length);
+        for (int c = 0; c < _sa.Length; c++)
+        {
+            float w = _invMass[_sa[c]] + _invMass[_sb[c]];
+            if (w == 0)
+                continue;
+            sa.Add(_sa[c]);
+            sb.Add(_sb[c]);
+            sw.Add(w);
+        }
+        _sa = sa.ToArray();
+        _sb = sb.ToArray();
+        _sw = sw.ToArray();
+
+        var ha = new List<int>(_ha.Length);
+        var hb = new List<int>(_ha.Length);
+        var hrest = new List<float>(_ha.Length);
+        var hcompliance = new List<float>(_ha.Length);
+        var hw = new List<float>(_ha.Length);
+        for (int c = 0; c < _ha.Length; c++)
+        {
+            float w = _invMass[_ha[c]] + _invMass[_hb[c]];
+            if (w == 0)
+                continue;
+            ha.Add(_ha[c]);
+            hb.Add(_hb[c]);
+            hrest.Add(_hrest[c]);
+            hcompliance.Add(_hcompliance[c]);
+            hw.Add(w);
+        }
+        _ha = ha.ToArray();
+        _hb = hb.ToArray();
+        _hrest = hrest.ToArray();
+        _hcompliance = hcompliance.ToArray();
+        _hw = hw.ToArray();
     }
 
     private static float BendStiffness(FabricPhysics physics)
@@ -316,6 +405,7 @@ public sealed partial class ClothSolver
     /// <summary>Advances the cloth by one display frame (1/60 s of simulated time at time scale 1).</summary>
     public void Step()
     {
+        _gpu?.CompleteReadback();
         int substeps = Math.Clamp(Settings.Substeps, 1, 64);
         float h = FrameTime * Math.Clamp(Settings.TimeScale, 0.05f, 4f) / substeps;
         var x = Positions;
@@ -335,6 +425,7 @@ public sealed partial class ClothSolver
                 _openStitch[_sa[c]] = _openStitch[_sb[c]] = true;
         }
         float widest = 0;
+        bool anySewing = false;
         for (int g = 0; g < _gap.Length; g++)
         {
             _gap[g] = MathF.Sqrt(_gap[g]);
@@ -351,7 +442,10 @@ public sealed partial class ClothSolver
             _sewing[g] = _sewn[g] ? 0f : Math.Clamp((_gap[g] - 0.01f) / 0.04f, 0f, 1f);
             if (_sewing[g] == 0)
                 _sewn[g] = true;
+            else
+                anySewing = true;
         }
+        _anySewing = anySewing;
         SeamGap = widest;
         var fullGravity = new Vector3(0, Settings.Gravity, 0);
 
@@ -361,31 +455,42 @@ public sealed partial class ClothSolver
         int searchEvery = Math.Max(1, substeps / Math.Clamp((int)MathF.Ceiling(travel / (0.75f * ContactMargin)), 1, substeps));
 
         UpdatePinch();
+        if (TryStepGpu(h, substeps))
+            return;
         for (int step = 0; step < substeps; step++)
         {
             if (Settings.SelfCollision && step % searchEvery == 0)
                 FindContacts();
-            for (int i = 0; i < n; i++)
+            ApplyInflation(h);
+            foreach (var piece in Pieces)
             {
-                if (_invMass[i] == 0)
-                    continue;
-                float sewing = _sewing[_garmentOfPiece[_pieceOf[i]]];
-                var v = (_velocity[i] + fullGravity * ((1f - sewing) * h)) * MathF.Max(0, 1 - (_drag[i] + 6f * sewing) * h);
-                float speed = v.Length();
-                if (speed > MaxSpeed)
-                    v *= MaxSpeed / speed;
-                _previous[i] = x[i];
-                x[i] += v * h;
+                float sewing = _sewing[piece.Garment];
+                float gravityStep = (1f - sewing) * h;
+                float dragOffset = 6f * sewing;
+                int end = piece.Offset + piece.Mesh.VertexCount;
+                for (int i = piece.Offset; i < end; i++)
+                {
+                    if (_invMass[i] == 0)
+                        continue;
+                    var v = (_velocity[i] + fullGravity * gravityStep) * MathF.Max(0, 1 - (_drag[i] + dragOffset) * h);
+                    float speedSquared = v.LengthSquared();
+                    if (speedSquared > MaxSpeed * MaxSpeed)
+                        v *= MaxSpeed / MathF.Sqrt(speedSquared);
+                    _previous[i] = x[i];
+                    x[i] += v * h;
+                }
             }
 
             ApplyPinch(h);
-            SolveSeams(h, true);
+            SolveSeams(h, _anySewing);
             SolveDistances(h);
             SolveSeamHinges(h);
             SolveSeams(h, false);
             if (Settings.SelfCollision)
                 SolveContacts();
             SolveBody();
+            if (SolveCollisionForms())
+                SolveBody();
 
             float invH = 1f / h;
             for (int i = 0; i < n; i++)
@@ -409,9 +514,7 @@ public sealed partial class ClothSolver
         {
             int a = _ca[c], b = _cb[c];
             float wa = _invMass[a], wb = _invMass[b];
-            float w = wa + wb;
-            if (w == 0)
-                continue;
+            float w = _cw[c];
             var d = x[b] - x[a];
             float length = d.Length();
             if (length < 1e-9f)
@@ -431,10 +534,10 @@ public sealed partial class ClothSolver
         for (int c = 0; c < _ha.Length; c++)
         {
             int a = _ha[c], b = _hb[c];
-            float w = _invMass[a] + _invMass[b];
+            float w = _hw[c];
             var d = x[b] - x[a];
             float length = d.Length();
-            if (w == 0 || length < 1e-9f || length > _hrest[c] * 1.5f)
+            if (length < 1e-9f || length > _hrest[c] * 1.5f)
                 continue;
             float lambda = (length - _hrest[c]) / (w + _hcompliance[c] * invH2);
             var correction = d * (lambda / length);
@@ -456,9 +559,7 @@ public sealed partial class ClothSolver
         {
             int a = _sa[c], b = _sb[c];
             float wa = _invMass[a], wb = _invMass[b];
-            float w = wa + wb;
-            if (w == 0)
-                continue;
+            float w = _sw[c];
             var d = x[b] - x[a];
             float length = d.Length();
             if (length < 1e-9f)
@@ -502,15 +603,10 @@ public sealed partial class ClothSolver
         {
             if (_invMass[i] == 0)
                 continue;
-            if (sdf != null)
+            if (sdf != null && sdf.SamplePenetration(x[i], _thickness[i], out var normal, out float sdfDepth))
             {
-                float distance = sdf.Sample(x[i], out var normal);
-                float depth = _thickness[i] - distance;
-                if (depth > 0)
-                {
-                    x[i] += normal * depth;
-                    ApplyFriction(i, normal, depth);
-                }
+                x[i] += normal * sdfDepth;
+                ApplyFriction(i, normal, sdfDepth);
             }
             if (ground && x[i].Y < _thickness[i])
             {
@@ -521,7 +617,7 @@ public sealed partial class ClothSolver
         }
     }
 
-    private void ApplyFriction(int i, Vector3 normal, float depth)
+    private void ApplyFriction(int i, Vector3 normal, float depth, float friction = -1f)
     {
         // A stitch that is still open slides freely: thread tension beats friction, and otherwise two stitched
         // points resting on opposite sides of a ridge (a shoulder) would never meet.
@@ -532,7 +628,7 @@ public sealed partial class ClothSolver
         float slide = tangent.Length();
         if (slide < 1e-9f)
             return;
-        float grip = _friction[i] * depth;
+        float grip = (friction >= 0 ? friction : _friction[i]) * depth;
         Positions[i] -= slide <= grip ? tangent : tangent * (grip / slide);
     }
 

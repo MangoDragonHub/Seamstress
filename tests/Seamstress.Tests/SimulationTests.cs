@@ -61,6 +61,8 @@ public class SimulationTests : IClassFixture<AvatarFixture>
 
     private (Workspace, SimulationController) Setup(params string[] templates)
     {
+        ClothSolver.UseGpu = Environment.GetEnvironmentVariable("SEAMSTRESS_TEST_GPU") == "1";
+        ClothSolver.GpuWithSelfCollision = false;
         var ws = new Workspace();
         foreach (var t in templates)
             ws.AddTemplate(t);
@@ -618,5 +620,174 @@ public class SimulationTests : IClassFixture<AvatarFixture>
         var released = Mesher.CurrentPositions(ws.Document.Garments[0].Pieces[0], mesh);
         Assert.True(released[hem].Y < start.Y + 0.03f, "the released cloth drops back");
         Assert.Equal("Simulate " + garment.Name, ws.History.UndoName);
+    }
+
+    private static (Workspace Workspace, Garment Garment, GarmentMesh Mesh) CollisionTestGarment()
+    {
+        var ws = new Workspace();
+        var garment = ws.AddGarment("Collision test");
+        ws.AddPiece(new[]
+        {
+            new Vector2(0, 0), new Vector2(40, 0), new Vector2(40, 40), new Vector2(0, 40),
+        }, "Rectangle");
+        return (ws, garment, ws.MeshFor(garment));
+    }
+
+    private static ClothSolver CollisionSolver(GarmentMesh mesh, CollisionForm form)
+    {
+        var settings = new SimulationSettings { Gravity = 0, Substeps = 1, SelfCollision = false, GroundPlane = false };
+        return ClothSolver.Create(new[] { mesh }, Array.Empty<GarmentMesh>(), null, settings, new[] { form });
+    }
+
+    private static (Vector3 Min, Vector3 Max, Vector3 Centre) MeshBounds(Garment garment, GarmentMesh mesh)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var pieceMesh in mesh.Pieces)
+        {
+            foreach (var p in Mesher.CurrentPositions(garment.FindPiece(pieceMesh.PieceId)!, pieceMesh))
+            {
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+        }
+        return (min, max, (min + max) * 0.5f);
+    }
+
+    private static bool Inside(CollisionForm form, Vector3 point)
+    {
+        if (form.Shape == CollisionShape.Sphere)
+            return Vector3.Distance(point, form.Position) < form.Size.X * 0.5f;
+        if (form.Shape == CollisionShape.Capsule)
+        {
+            var axis = Vector3.UnitY;
+            float half = MathF.Max(0, form.Size.Y * 0.5f - form.Size.X * 0.5f);
+            var a = form.Position - axis * half;
+            var b = form.Position + axis * half;
+            var ab = b - a;
+            float lengthSquared = ab.LengthSquared();
+            var closest = lengthSquared < 1e-12f ? a
+                : a + ab * Math.Clamp(Vector3.Dot(point - a, ab) / lengthSquared, 0, 1);
+            return Vector3.Distance(point, closest) < form.Size.X * 0.5f;
+        }
+        var local = point - form.Position;
+        var halfSize = form.Size * 0.5f;
+        return MathF.Abs(local.X) < halfSize.X && MathF.Abs(local.Y) < halfSize.Y && MathF.Abs(local.Z) < halfSize.Z;
+    }
+
+    private static (Workspace Workspace, Garment Garment, ClothSolver Solver) InflatablePillow(float inflation)
+    {
+        var ws = new Workspace();
+        var garment = ws.AddGarment("Pillow");
+        var outline = new[]
+        {
+            new Vector2(0, 0), new Vector2(40, 0), new Vector2(40, 40), new Vector2(0, 40),
+        };
+        var front = ws.AddPiece(outline, "Rectangle")!;
+        var back = ws.AddPiece(outline, "Rectangle")!;
+        front.Placement.Position = new Vector3(0, 1.1f, 0.35f);
+        back.Placement.Position = new Vector3(0, 1.1f, 0.25f);
+        garment.Inflation = inflation;
+        ws.AddSeams(Enumerable.Range(0, 4)
+            .Select(e => (new EdgeRef(front.Id, e), new EdgeRef(back.Id, e), true))
+            .ToList());
+        var mesh = ws.MeshFor(garment);
+        var settings = new SimulationSettings { Gravity = 0, Substeps = 12, SelfCollision = false, GroundPlane = false };
+        var solver = ClothSolver.Create(new[] { mesh }, Array.Empty<GarmentMesh>(), null, settings);
+        return (ws, garment, solver);
+    }
+
+    [Fact]
+    public void InflationPuffsAClosedGarment()
+    {
+        static float Thickness(float inflation)
+        {
+            var (_, _, solver) = InflatablePillow(inflation);
+            for (int i = 0; i < 240; i++)
+                solver.Step();
+            float min = float.MaxValue, max = float.MinValue;
+            foreach (var p in solver.Positions)
+            {
+                min = MathF.Min(min, p.Z);
+                max = MathF.Max(max, p.Z);
+            }
+            return max - min;
+        }
+
+        float flat = Thickness(0);
+        float inflated = Thickness(100);
+        _output.WriteLine($"pillow depth: {flat * 100:0.0} cm without inflation, {inflated * 100:0.0} cm at 100%");
+        Assert.True(flat < 0.15f, $"the closed pillow should stay near its arranged depth ({flat * 100:0.0} cm)");
+        Assert.True(inflated > flat + 0.05f, $"inflation should deepen the pillow ({inflated * 100:0.0} cm)");
+    }
+
+    [Theory]
+    [InlineData(CollisionShape.Sphere)]
+    [InlineData(CollisionShape.Capsule)]
+    [InlineData(CollisionShape.Box)]
+    public void CollisionFormPushesClothOut(CollisionShape shape)
+    {
+        var (_, garment, mesh) = CollisionTestGarment();
+        var (_, _, centre) = MeshBounds(garment, mesh);
+        var form = new CollisionForm
+        {
+            Shape = shape,
+            Position = centre,
+            Size = new Vector3(0.8f),
+            GarmentId = garment.Id,
+        };
+        var solver = CollisionSolver(mesh, form);
+        Assert.All(solver.Positions, p => Assert.True(Inside(form, p), "cloth starts inside the form"));
+        solver.Step();
+        Assert.All(solver.Positions, p => Assert.False(Inside(form, p), "cloth should be pushed outside the form"));
+    }
+
+    [Fact]
+    public void CollisionFormCanBeDisabledOrLimitedToAnotherGarment()
+    {
+        var (_, garment, mesh) = CollisionTestGarment();
+        var (_, _, centre) = MeshBounds(garment, mesh);
+        var form = new CollisionForm
+        {
+            Shape = CollisionShape.Sphere,
+            Position = centre,
+            Size = new Vector3(0.8f),
+            GarmentId = garment.Id,
+            Collides = false,
+        };
+        var solver = CollisionSolver(mesh, form);
+        solver.Step();
+        Assert.Contains(solver.Positions, p => Inside(form, p));
+
+        form.Collides = true;
+        form.GarmentId = "another garment";
+        solver = CollisionSolver(mesh, form);
+        solver.Step();
+        Assert.Contains(solver.Positions, p => Inside(form, p));
+    }
+
+    [Fact]
+    public void PinchRadiusSetsTheHeldArea()
+    {
+        var (ws, sim) = Setup("Skirt");
+        sim.Start(false);
+        sim.RunFrames(240);
+        var garment = ws.Document.Garments[0];
+        var mesh = ws.MeshFor(garment).Pieces[0];
+        sim.Pump(true);
+        int hem = mesh.EdgeChains[0][mesh.EdgeChains[0].Length / 2];
+        var point = Mesher.CurrentPositions(garment.Pieces[0], mesh)[hem];
+        sim.BeginPinch(point, 0.08f);
+        sim.RunFrames(1);
+        int broad = sim.PinchedParticleCount;
+        sim.SetPinchRadius(0.01f);
+        sim.RunFrames(1);
+        int fine = sim.PinchedParticleCount;
+        sim.EndPinch();
+        sim.Stop();
+        _output.WriteLine($"held particles: {broad} broad, {fine} fine");
+        Assert.True(broad > 1, "a broad pinch holds several particles");
+        Assert.True(fine >= 1, "the nearest particle is always held");
+        Assert.True(fine < broad, "shrinking the radius releases cloth at the rim");
     }
 }

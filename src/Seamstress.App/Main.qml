@@ -90,8 +90,9 @@ ApplicationWindow {
         exportOptions.open()
     }
 
-    // Applies the newest simulation frame about 30 times a second; cheap when nothing is running.
-    Timer { interval: 33; running: true; repeat: true; onTriggered: App.tick() }
+    // Applies the newest simulation frame at 60 Hz while a simulation runs and 30 Hz otherwise, so dragging cloth
+    // follows the solver without making the idle interface work harder.
+    Timer { interval: App.simulating ? 16 : 33; running: true; repeat: true; onTriggered: App.tick() }
 
     // Used by automated runs: capture the window, then quit.
     Timer {
@@ -203,6 +204,8 @@ ApplicationWindow {
         "edit.invertNormals": () => App.invertNormals(),
         "edit.cutHole": () => App.cutHole(),
         "view.pinch": () => viewport.pinchMode = !viewport.pinchMode,
+        "view.pinchSmaller": () => App.stepPinchRadius(-1),
+        "view.pinchLarger": () => App.stepPinchRadius(1),
         "view.rip": () => viewport.ripMode = !viewport.ripMode,
         "view.pinBrush": () => App.pinBrush = !App.pinBrush,
         "view.handles": () => viewport.showGizmo = !viewport.showGizmo,
@@ -285,9 +288,14 @@ ApplicationWindow {
                 MenuSeparator {}
                 Menu {
                     title: tr("&Export")
-                    MenuItem { text: tr("Wavefront &OBJ…"); onTriggered: window.startExport("obj") }
-                    MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)…"); onTriggered: window.startExport("gltf") }
-                    MenuItem { text: tr("&FBX…"); onTriggered: window.startExport("fbx") }
+                    MenuItem { text: tr("Wavefront &OBJ"); onTriggered: window.startExport("obj") }
+                    MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)"); onTriggered: window.startExport("gltf") }
+                    MenuItem { text: tr("&FBX"); onTriggered: window.startExport("fbx") }
+                    MenuSeparator {}
+                    MenuItem { text: tr("&Unity Package"); onTriggered: window.startExport("unity") }
+                    MenuItem { text: tr("&Godot 4 Scene"); onTriggered: window.startExport("godot") }
+                    MenuItem { text: tr("&O3DE Asset"); onTriggered: window.startExport("o3de") }
+                    MenuItem { text: tr("&Unreal Engine (Experimental)"); onTriggered: window.startExport("unreal") }
                     MenuSeparator {}
                     MenuItem { text: tr("Send to &MakeHuman"); onTriggered: makeHumanDialog.open() }
                 }
@@ -325,6 +333,13 @@ ApplicationWindow {
                 }
                 MenuSeparator {}
                 KeyMenuItem { text: tr("Reset Arrangement"); command: "sim.reset"; onTriggered: App.resetArrangement() }
+                MenuSeparator {}
+                Menu {
+                    title: tr("Collision Forms")
+                    MenuItem { text: tr("Add %1").arg(tr("Sphere")); onTriggered: App.addCollisionForm("Sphere") }
+                    MenuItem { text: tr("Add %1").arg(tr("Capsule")); onTriggered: App.addCollisionForm("Capsule") }
+                    MenuItem { text: tr("Add %1").arg(tr("Box")); onTriggered: App.addCollisionForm("Box") }
+                }
                 MenuSeparator {}
                 MenuItem { text: tr("Unpin All on Selected Garments"); onTriggered: App.unpinAll() }
             }
@@ -625,6 +640,20 @@ ApplicationWindow {
         onAccepted: App.exportTo(window.pendingExport, selectedFile, weldBox.checked, scopeBox.currentIndex === 1)
     }
     FileDialog {
+        id: enginePackageDialog
+        title: tr("Unity Package")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [tr("Unity packages") + " (*.unitypackage)"]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine("unity", selectedFile, weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FolderDialog {
+        id: engineFolderDialog
+        title: tr("Choose Export Folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine(window.pendingExport, selectedFolder.toString(), weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FileDialog {
         id: textureDialog
         title: tr("Choose Texture")
         nameFilters: [tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)", tr("All files") + " (*)"]
@@ -654,7 +683,13 @@ ApplicationWindow {
 
     AppDialog {
         id: exportOptions
-        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ" : window.pendingExport === "fbx" ? "FBX" : "glTF")
+        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ"
+                                 : window.pendingExport === "fbx" ? "FBX"
+                                 : window.pendingExport === "unity" ? tr("Unity Package")
+                                 : window.pendingExport === "godot" ? tr("Godot 4")
+                                 : window.pendingExport === "o3de" ? tr("O3DE")
+                                 : window.pendingExport === "unreal" ? tr("Unreal Engine (Experimental)")
+                                 : "glTF")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -674,16 +709,31 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 opacity: 0.65
                 font.pixelSize: 11
-                text: tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
+                text: window.pendingExport === "unity"
+                      ? tr("Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.")
+                      : window.pendingExport === "godot"
+                      ? tr("Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.")
+                      : window.pendingExport === "o3de"
+                      ? tr("Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.")
+                      : window.pendingExport === "unreal"
+                      ? tr("Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.")
+                      : tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
             }
         }
         onAccepted: {
-            const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
-            exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
-                                     : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
-                                     : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
-            exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
-            exportDialog.open()
+            if (window.pendingExport === "unity") {
+                enginePackageDialog.currentFile = enginePackageDialog.currentFolder + "/" + App.suggestedFileName(".unitypackage")
+                enginePackageDialog.open()
+            } else if (window.pendingExport === "godot" || window.pendingExport === "o3de" || window.pendingExport === "unreal") {
+                engineFolderDialog.open()
+            } else {
+                const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
+                exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
+                                         : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
+                                         : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
+                exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
+                exportDialog.open()
+            }
         }
     }
 

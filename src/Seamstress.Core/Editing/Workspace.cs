@@ -35,6 +35,8 @@ public sealed class Workspace
     /// <summary>The 2D reference image selected in the pattern view, if any.</summary>
     public string? SelectedReferenceId { get; private set; }
 
+    public string? SelectedColliderId { get; private set; }
+
     public string? ActiveGarmentId { get; private set; }
 
     public event Action? SelectionChanged;
@@ -175,6 +177,7 @@ public sealed class Workspace
         SelectedPoint = null;
         SelectedLayerId = null;
         SelectedReferenceId = null;
+        SelectedColliderId = null;
         PinSelection.Clear();
         _pinSelectionKeys.Clear();
     }
@@ -193,6 +196,7 @@ public sealed class Workspace
         SelectedPoint = null;
         SelectedLayerId = null;
         SelectedReferenceId = null;
+        SelectedColliderId = null;
         if (additive)
         {
             if (!SelectedPieces.Remove(pieceId))
@@ -241,6 +245,15 @@ public sealed class Workspace
             return;
         ClearSelectionState();
         SelectedReferenceId = referenceId;
+        SelectionChanged?.Invoke();
+    }
+
+    public void SelectCollider(string colliderId)
+    {
+        if (Document.FindCollider(colliderId) == null)
+            return;
+        ClearSelectionState();
+        SelectedColliderId = colliderId;
         SelectionChanged?.Invoke();
     }
 
@@ -442,6 +455,11 @@ public sealed class Workspace
     /// <summary>Selects a row of the layers panel: a garment, a group (with everything inside) or a piece.</summary>
     public void SelectLayer(string id, bool additive = false)
     {
+        if (Document.FindCollider(id) != null)
+        {
+            SelectCollider(id);
+            return;
+        }
         if (Document.FindPiece(id) != null)
         {
             SelectPiece(id, additive);
@@ -501,6 +519,19 @@ public sealed class Workspace
             SelectedReferenceId = null;
             changed = true;
         }
+        if (SelectedColliderId != null && Document.FindCollider(SelectedColliderId) == null)
+        {
+            SelectedColliderId = null;
+            changed = true;
+        }
+        foreach (var form in Document.Colliders)
+        {
+            if (form.GarmentId != null && Document.FindGarment(form.GarmentId) == null)
+            {
+                form.GarmentId = null;
+                changed = true;
+            }
+        }
         if (Document.FindGarment(ActiveGarmentId) == null)
         {
             ActiveGarmentId = Document.Garments.FirstOrDefault()?.Id;
@@ -531,6 +562,122 @@ public sealed class Workspace
         SelectLayer(added!.Id);
         return added;
     }
+
+    private static string CollisionShapeName(CollisionShape shape) => shape switch
+    {
+        CollisionShape.Capsule => Lang.T("Capsule"),
+        CollisionShape.Box => Lang.T("Box"),
+        _ => Lang.T("Sphere"),
+    };
+
+    private bool TryCollisionBounds(Garment garment, out Vector3 min, out Vector3 max)
+    {
+        min = new Vector3(float.MaxValue);
+        max = new Vector3(float.MinValue);
+        bool any = false;
+        var mesh = MeshFor(garment);
+        foreach (var pieceMesh in mesh.Pieces)
+        {
+            var piece = garment.FindPiece(pieceMesh.PieceId);
+            if (piece == null)
+                continue;
+            foreach (var point in Mesher.CurrentPositions(piece, pieceMesh))
+            {
+                min = Vector3.Min(min, point);
+                max = Vector3.Max(max, point);
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    private static void FitCollisionForm(CollisionForm form, Vector3 min, Vector3 max, string garmentId)
+    {
+        const float clearance = 0.005f;
+        var extent = max - min;
+        form.Position = (min + max) * 0.5f;
+        form.Rotation = Vector3.Zero;
+        form.GarmentId = garmentId;
+        switch (form.Shape)
+        {
+            case CollisionShape.Sphere:
+                form.Size = new Vector3(MathF.Max(0.01f, MathF.Max(extent.X, MathF.Max(extent.Y, extent.Z)) - 2 * clearance));
+                break;
+            case CollisionShape.Capsule:
+                {
+                    float diameter = MathF.Max(0.01f, MathF.Min(extent.X, extent.Z) - 2 * clearance);
+                    float height = MathF.Max(diameter, extent.Y - 2 * clearance);
+                    form.Size = new Vector3(diameter, height, diameter);
+                    break;
+                }
+            default:
+                form.Size = new Vector3(
+                    MathF.Max(0.01f, extent.X - 2 * clearance),
+                    MathF.Max(0.01f, extent.Y - 2 * clearance),
+                    MathF.Max(0.01f, extent.Z - 2 * clearance));
+                break;
+        }
+    }
+
+    public CollisionForm AddCollisionForm(CollisionShape shape)
+    {
+        CollisionForm? added = null;
+        var garment = ActiveGarment;
+        Vector3 min = default, max = default;
+        bool fitted = garment != null && TryCollisionBounds(garment, out min, out max);
+        History.Execute(Lang.T("Add collision form"), doc =>
+        {
+            var form = new CollisionForm { Shape = shape, Name = doc.UniqueName(CollisionShapeName(shape)) };
+            if (fitted)
+                FitCollisionForm(form, min, max, garment!.Id);
+            doc.Colliders.Add(form);
+            added = form;
+        });
+        SelectCollider(added!.Id);
+        return added;
+    }
+
+    public bool FitCollisionForm(string id)
+    {
+        var form = Document.FindCollider(id);
+        var garment = ActiveGarment;
+        if (form == null || garment == null || !TryCollisionBounds(garment, out var min, out var max))
+            return false;
+        History.Execute(Lang.T("Fit collision form"), doc =>
+        {
+            var target = doc.FindCollider(id);
+            if (target != null)
+                FitCollisionForm(target, min, max, garment.Id);
+        });
+        return true;
+    }
+
+    public void UpdateCollisionForm(string id, string name, Vector3 position, Vector3 rotation, Vector3 size,
+        float friction, string? garmentId, bool visible, bool collides)
+    {
+        History.Execute(Lang.T("Edit collision form"), doc =>
+        {
+            var form = doc.FindCollider(id);
+            if (form == null)
+                return;
+            string trimmed = name.Trim();
+            if (trimmed.Length > 0)
+                form.Name = trimmed;
+            form.Position = position;
+            form.Rotation = rotation;
+            form.Size = new Vector3(
+                Math.Clamp(size.X, 0.001f, 20f),
+                Math.Clamp(size.Y, 0.001f, 20f),
+                Math.Clamp(size.Z, 0.001f, 20f));
+            form.Friction = Math.Clamp(friction, 0, 100);
+            form.GarmentId = string.IsNullOrEmpty(garmentId) || doc.FindGarment(garmentId) == null ? null : garmentId;
+            form.Visible = visible;
+            form.Collides = collides;
+        });
+    }
+
+    public void DeleteCollisionForm(string id)
+        => History.Execute(Lang.T("Delete collision form"), doc => doc.Colliders.RemoveAll(c => c.Id == id));
 
     /// <param name="bodyHeight">Height of the current avatar in metres, so the pieces start at the right level.</param>
     public Garment AddTemplate(string template, float bodyHeight = Templates.ReferenceBodyHeight)
@@ -586,6 +733,11 @@ public sealed class Workspace
 
     public void DeleteSelection()
     {
+        if (SelectedColliderId is { } colliderId)
+        {
+            DeleteCollisionForm(colliderId);
+            return;
+        }
         if (SelectedReferenceId != null)
         {
             string id = SelectedReferenceId;
@@ -2231,6 +2383,20 @@ public sealed class Workspace
         }, "garment-pd:" + garmentId);
     }
 
+    public void SetGarmentInflation(string garmentId, float value)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value))
+            return;
+        float inflation = Math.Clamp(value, 0, 100);
+        if (Document.FindGarment(garmentId) is not { } garment || MathF.Abs(garment.Inflation - inflation) < 1e-4f)
+            return;
+        History.Execute(Lang.T("Change inflation"), doc =>
+        {
+            if (doc.FindGarment(garmentId) is { } changed)
+                changed.Inflation = inflation;
+        }, "garment-inflation:" + garmentId);
+    }
+
     /// <summary>Turns the garment-wide thickness override on (seeded from its pieces) or off.</summary>
     public void SetGarmentThicknessEnabled(string garmentId, bool enabled)
     {
@@ -2363,6 +2529,10 @@ public sealed class Workspace
     private sealed record PlacementStart(Vector3 Position, Vector3 Rotation, float[]? Drape, Vector2 Centre, (Vector2 Position, Vector2? Curve)[] Points);
     private Dictionary<string, PlacementStart>? _placementStart;
     private Vector3 _placementPivot;
+    private bool _colliderEditing;
+    private Vector3 _colliderStartPosition;
+    private Vector3 _colliderStartRotation;
+    private Vector3 _colliderStartSize;
     private Vector3 _placementSnapOrigin;
     private bool _placementMoved;
 
@@ -2380,6 +2550,8 @@ public sealed class Workspace
     /// <summary>Where the 3D move/rotate handles sit: the middle of the selected pieces, or null with no selection.</summary>
     public Vector3? SelectionCentre()
     {
+        if (SelectedColliderId is { } id && Document.FindCollider(id) is { } form)
+            return form.Position;
         var pieces = SelectedPieceObjects().ToList();
         if (pieces.Count == 0)
             return null;
@@ -2389,6 +2561,20 @@ public sealed class Workspace
     /// <summary>Starts dragging the selected pieces in the 3D view.</summary>
     public bool BeginPlacementEdit(string? name = null)
     {
+        if (SelectedColliderId is { } colliderId && Document.FindCollider(colliderId) is { } form)
+        {
+            History.Begin(name ?? Lang.T("Edit collision form"));
+            _placementPivot = form.Position;
+            _placementSnapOrigin = form.Position;
+            _placementMoved = false;
+            _placementStart = null;
+            _colliderEditing = true;
+            _colliderStartPosition = form.Position;
+            _colliderStartRotation = form.Rotation;
+            _colliderStartSize = form.Size;
+            return true;
+        }
+        _colliderEditing = false;
         if (SelectionCentre() is not { } pivot)
             return false;
         History.Begin(name ?? (SelectedPieces.Count == 1 ? Lang.T("Move piece in 3D") : Lang.T("Move pieces in 3D")));
@@ -2413,6 +2599,24 @@ public sealed class Workspace
     /// </summary>
     public void ApplyPlacementEdit(Vector3 translation, Quaternion rotation, float snapStep = 0)
     {
+        if (_colliderEditing)
+        {
+            if (SelectedColliderId is not { } colliderId || Document.FindCollider(colliderId) is not { } form)
+                return;
+            if (snapStep > 0)
+            {
+                float Snap(float origin, float offset)
+                    => offset == 0 ? 0 : MathF.Round((origin + offset) / snapStep) * snapStep - origin;
+                translation = new Vector3(Snap(_placementSnapOrigin.X, translation.X), Snap(_placementSnapOrigin.Y, translation.Y),
+                    Snap(_placementSnapOrigin.Z, translation.Z));
+            }
+            _placementMoved |= translation != Vector3.Zero || !rotation.IsIdentity;
+            form.Position = _placementPivot + Vector3.Transform(_colliderStartPosition - _placementPivot, rotation) + translation;
+            if (!rotation.IsIdentity)
+                form.Rotation = ToEuler(EulerMatrix(_colliderStartRotation) * Matrix4x4.CreateFromQuaternion(rotation));
+            History.NotifyLiveChange();
+            return;
+        }
         if (_placementStart == null)
             return;
         if (snapStep > 0)
@@ -2456,6 +2660,43 @@ public sealed class Workspace
     /// </summary>
     public void ApplyPlacementScale(Vector3 axis, float factor)
     {
+        if (_colliderEditing)
+        {
+            if (SelectedColliderId is not { } colliderId || Document.FindCollider(colliderId) is not { } form)
+                return;
+            factor = MathF.Max(factor, 0.05f);
+            _placementMoved |= factor != 1;
+            var start = _colliderStartSize;
+            if (axis == Vector3.Zero || form.Shape == CollisionShape.Sphere)
+            {
+                form.Size = new Vector3(
+                    Math.Clamp(start.X * factor, 0.001f, 20f),
+                    Math.Clamp(start.Y * factor, 0.001f, 20f),
+                    Math.Clamp(start.Z * factor, 0.001f, 20f));
+            }
+            else
+            {
+                var local = Vector3.TransformNormal(axis, Matrix4x4.Transpose(CollisionForm.RotationMatrix(_colliderStartRotation)));
+                if (form.Shape == CollisionShape.Capsule)
+                {
+                    float radial = 1 + (factor - 1) * MathF.Max(MathF.Abs(local.X), MathF.Abs(local.Z));
+                    float axial = 1 + (factor - 1) * MathF.Abs(local.Y);
+                    form.Size = new Vector3(
+                        Math.Clamp(start.X * radial, 0.001f, 20f),
+                        Math.Clamp(start.Y * axial, 0.001f, 20f),
+                        Math.Clamp(start.Z * radial, 0.001f, 20f));
+                }
+                else
+                {
+                    form.Size = new Vector3(
+                        Math.Clamp(start.X * (1 + (factor - 1) * MathF.Abs(local.X)), 0.001f, 20f),
+                        Math.Clamp(start.Y * (1 + (factor - 1) * MathF.Abs(local.Y)), 0.001f, 20f),
+                        Math.Clamp(start.Z * (1 + (factor - 1) * MathF.Abs(local.Z)), 0.001f, 20f));
+                }
+            }
+            History.NotifyLiveChange();
+            return;
+        }
         if (_placementStart == null)
             return;
         factor = MathF.Max(factor, 0.05f);
@@ -2485,6 +2726,15 @@ public sealed class Workspace
 
     public void EndPlacementEdit()
     {
+        if (_colliderEditing)
+        {
+            _colliderEditing = false;
+            if (_placementMoved)
+                History.Commit();
+            else
+                History.Cancel();
+            return;
+        }
         if (_placementStart == null)
             return;
         _placementStart = null;

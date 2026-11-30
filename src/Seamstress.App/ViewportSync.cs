@@ -20,6 +20,11 @@ internal sealed class ViewportSync : IDisposable
         public string Key = "";
         public int Hash;
         public string Url = "";
+        public string NormalKey = "";
+        public Vector3[]? Normals;
+        public Mesher.ShellTopology? Shell;
+        public Vector3[]? ShellPositions;
+        public Vector3[]? ShellNormals;
         public readonly Queue<string> Files = new();
     }
 
@@ -194,7 +199,16 @@ internal sealed class ViewportSync : IDisposable
             {
                 var piece = garment.FindPiece(mesh.Pieces[i].PieceId)!;
                 positions[i] = Mesher.CurrentPositions(piece, mesh.Pieces[i]);
-                normals[i] = Mesher.ComputeNormals(positions[i], mesh.Pieces[i].ShownTriangles(piece.FlipNormals));
+                if (!_entries.TryGetValue(piece.Id, out var entry))
+                    _entries[piece.Id] = entry = new Entry();
+                string normalKey = mesh.Pieces[i].Key + "|" + piece.FlipNormals;
+                if (entry.Normals == null || entry.Normals.Length != positions[i].Length || entry.NormalKey != normalKey)
+                {
+                    entry.Normals = new Vector3[positions[i].Length];
+                    entry.NormalKey = normalKey;
+                }
+                Mesher.ComputeNormals(positions[i], mesh.Pieces[i].ShownTriangles(piece.FlipNormals), entry.Normals);
+                normals[i] = entry.Normals;
             }
             // Shade across closed seams as one surface; draw a thread for stitches that are still apart.
             foreach (var stitch in mesh.Stitches)
@@ -302,10 +316,19 @@ internal sealed class ViewportSync : IDisposable
                 if (entry.Url.Length == 0 || entry.Key != pieceMesh.Key || entry.Hash != signature
                     || !ReferenceEquals(entry.Drape, usesDrape ? piece.Drape : null))
                 {
+                    bool topologyChanged = entry.Shell == null || entry.Key != pieceMesh.Key || entry.Hash != signature;
+                    if (topologyChanged)
+                    {
+                        entry.Shell = Mesher.BuildShellTopology(layout.Map(piece, pieceMesh),
+                            pieceMesh.ShownTriangles(piece.FlipNormals), halfThickness * 2f);
+                        entry.ShellPositions = new Vector3[entry.Shell.VertexCount];
+                        entry.ShellNormals = new Vector3[entry.Shell.VertexCount];
+                    }
+                    Mesher.FillShell(entry.Shell!, positions[i], normals[i],
+                        entry.ShellPositions!, entry.ShellNormals!, halfThickness * 2f);
                     string file = NextFile("p" + piece.Id, entry.Files);
-                    var shell = Mesher.BuildShell(positions[i], normals[i], layout.Map(piece, pieceMesh),
-                        pieceMesh.ShownTriangles(piece.FlipNormals), halfThickness * 2f);
-                    QtMesh.WriteTriangles(file, shell.Positions, shell.Normals, shell.Uvs, shell.Triangles);
+                    QtMesh.WriteTriangles(file, entry.ShellPositions!, entry.ShellNormals!,
+                        entry.Shell!.Uvs, entry.Shell.Triangles);
                     entry.Url = ToUrl(file);
                     entry.Key = pieceMesh.Key;
                     entry.Hash = signature;
@@ -370,6 +393,25 @@ internal sealed class ViewportSync : IDisposable
         sb.Append(",\"wire\":\"").Append(_wireUrl).Append('"');
         sb.Append(",\"pins\":\"").Append(_pinUrl).Append('"');
         sb.Append(",\"pinSelection\":\"").Append(_pinSelectionUrl).Append('"');
+        sb.Append(",\"colliders\":[");
+        for (int i = 0; i < doc.Colliders.Count; i++)
+        {
+            var form = doc.Colliders[i];
+            if (i > 0)
+                sb.Append(',');
+            sb.Append("{\"id\":").Append(System.Text.Json.JsonSerializer.Serialize(form.Id));
+            sb.Append(",\"name\":").Append(System.Text.Json.JsonSerializer.Serialize(form.Name));
+            sb.Append(",\"shape\":").Append(System.Text.Json.JsonSerializer.Serialize(form.Shape.ToString()));
+            sb.Append(",\"visible\":").Append(form.Visible ? "true" : "false");
+            sb.Append(",\"collides\":").Append(form.Collides ? "true" : "false");
+            sb.Append(",\"selected\":").Append(form.Id == workspace.SelectedColliderId ? "true" : "false");
+            sb.Append(inv, $",\"x\":{form.Position.X:0.#####},\"y\":{form.Position.Y:0.#####},\"z\":{form.Position.Z:0.#####}");
+            var q = form.RotationQuaternion;
+            sb.Append(inv, $",\"qw\":{q.W:0.#####},\"qx\":{q.X:0.#####},\"qy\":{q.Y:0.#####},\"qz\":{q.Z:0.#####}");
+            sb.Append(inv, $",\"sx\":{form.Size.X:0.#####},\"sy\":{form.Size.Y:0.#####},\"sz\":{form.Size.Z:0.#####}");
+            sb.Append('}');
+        }
+        sb.Append(']');
         if (workspace.SelectionCentre() is { } centre)
             sb.Append(inv, $",\"gizmo\":[{centre.X:0.#####},{centre.Y:0.#####},{centre.Z:0.#####}]");
         sb.Append(",\"avatar\":\"").Append(AvatarUrl(avatar)).Append('"');
