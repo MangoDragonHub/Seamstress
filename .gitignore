@@ -67,3 +67,4 @@ dist/
 
 # Local planning notes; intentionally not shared through the repository
 ROADMAP.local.txt
+docs/SIMULATION_PERFORMANCE.md

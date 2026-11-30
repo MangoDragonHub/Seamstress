@@ -286,14 +286,14 @@ ApplicationWindow {
                 MenuSeparator {}
                 Menu {
                     title: tr("&Export")
-                    MenuItem { text: tr("Wavefront &OBJ…"); onTriggered: window.startExport("obj") }
-                    MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)…"); onTriggered: window.startExport("gltf") }
-                    MenuItem { text: tr("&FBX…"); onTriggered: window.startExport("fbx") }
+                    MenuItem { text: tr("Wavefront &OBJ"); onTriggered: window.startExport("obj") }
+                    MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)"); onTriggered: window.startExport("gltf") }
+                    MenuItem { text: tr("&FBX"); onTriggered: window.startExport("fbx") }
                     MenuSeparator {}
-                    MenuItem { text: tr("&Unity Package…"); onTriggered: window.startExport("unity") }
-                    MenuItem { text: tr("&Godot 4 Scene…"); onTriggered: window.startExport("godot") }
-                    MenuItem { text: tr("&O3DE Asset…"); onTriggered: window.startExport("o3de") }
-                    MenuItem { text: tr("&Unreal Engine (Experimental)…"); onTriggered: window.startExport("unreal") }
+                    MenuItem { text: tr("&Unity Package"); onTriggered: window.startExport("unity") }
+                    MenuItem { text: tr("&Godot 4 Scene"); onTriggered: window.startExport("godot") }
+                    MenuItem { text: tr("&O3DE Asset"); onTriggered: window.startExport("o3de") }
+                    MenuItem { text: tr("&Unreal Engine (Experimental)"); onTriggered: window.startExport("unreal") }
                     MenuSeparator {}
                     MenuItem { text: tr("Send to &MakeHuman"); onTriggered: makeHumanDialog.open() }
                 }
