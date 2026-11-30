@@ -20,12 +20,14 @@ public sealed partial class ClothSolver
         layout(std430, binding = 10) readonly buffer SeamStart { uint startS[]; };
         layout(std430, binding = 11) readonly buffer HingeCon { vec4 conH[]; };
         layout(std430, binding = 12) readonly buffer HingeStart { uint startH[]; };
+        layout(std430, binding = 13) readonly buffer Hands { vec4 hands[]; };
 
         uniform float uH;
         uniform float uInvH2;
         uniform float uClosing;
         uniform vec3 uGravity;
-        uniform vec3 uHand;
+        uniform int uHandCount;
+        uniform int uPinchStride;
         uniform int uColorsD;
         uniform int uColorsS;
         uniform int uColorsH;
@@ -126,9 +128,12 @@ public sealed partial class ClothSolver
                     v *= 8.0 / sqrt(speedSquared);
                 prev[i].xyz = pos[i].xyz;
                 pos[i].xyz += v * uH;
-                vec4 p = pinch[i];
-                if (p.x > 0.0)
-                    pos[i].xyz += (uHand + p.yzw - pos[i].xyz) * p.x;
+                for (int hand = 0; hand < uHandCount; hand++)
+                {
+                    vec4 p = pinch[hand * uPinchStride + int(i)];
+                    if (p.x > 0.0)
+                        pos[i].xyz += (hands[hand].xyz + p.yzw - pos[i].xyz) * p.x;
+                }
             }
             memoryBarrier();
             barrier();

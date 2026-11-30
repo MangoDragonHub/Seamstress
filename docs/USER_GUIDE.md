@@ -549,6 +549,10 @@ body.
 - The ring under the cursor shows the area Pinch will hold. Change its size in **Preferences ▸ Viewport**, or hover over
   the cloth and press **[** or **]** to make it smaller or larger. A smaller area is easier to use for lining up seam
   edges without dragging the surrounding cloth; a larger one smooths a broader area.
+- **Symmetry** in the small panel under the 3D toolbar pulls mirrored patches at the same time. Tick **X** for
+  left/right, **Y** for up/down about the garment's middle, and/or **Z** for front/back; every combination of the
+  checked axes is used. Light grey rings show where the mirrored grabs will happen. Mirrored spots with no cloth
+  nearby are skipped.
 - Only garments that are being simulated can be pinched. If another garment is the active one and a simulation
   is already running, stop it first or tick **All garments**.
 

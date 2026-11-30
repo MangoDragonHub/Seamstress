@@ -781,6 +781,31 @@ public class DocumentTests
     }
 
     [Fact]
+    public void SettingsKeepPinchSymmetry()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-symmetry-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var defaults = new AppSettings();
+            Assert.False(defaults.PinchSymmetry);
+            Assert.True(defaults.PinchSymmetryX);
+            Assert.False(defaults.PinchSymmetryY);
+            Assert.False(defaults.PinchSymmetryZ);
+
+            new AppSettings { PinchSymmetry = true, PinchSymmetryX = false, PinchSymmetryY = true, PinchSymmetryZ = true }.Save(path);
+            var loaded = AppSettings.Load(path);
+            Assert.True(loaded.PinchSymmetry);
+            Assert.False(loaded.PinchSymmetryX);
+            Assert.True(loaded.PinchSymmetryY);
+            Assert.True(loaded.PinchSymmetryZ);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void CollisionFormsSurviveSaveAndLoad()
     {
         string path = Path.Combine(Path.GetTempPath(), "seamstress-collider-" + Guid.NewGuid().ToString("N") + ".garment.json");

@@ -60,6 +60,7 @@ public partial class AppController : INotifyPropertyChanged
         // Bands start a round width in the units shown: 3 cm or 1¼ in.
         _editor.InsetWidth = Imperial ? 3.175f : PatternEditor.DefaultInsetWidth;
         _simulation = new SimulationController(_workspace, () => _avatar);
+        _simulation.SetPinchSymmetry(PinchMirrorAxes);
         // The OpenGL compute solver handles the no-self-collision case by default and leaves cloth-to-cloth contact
         // on the CPU. Set SEAMSTRESS_GPU=1 to also let it try contacts (experimental) or SEAMSTRESS_GPU=0 to disable it.
         string gpu = Environment.GetEnvironmentVariable("SEAMSTRESS_GPU") ?? "";
@@ -1481,6 +1482,104 @@ public partial class AppController : INotifyPropertyChanged
     public double MinPinchRadiusCm => AppSettings.MinPinchRadiusCm;
 
     public double MaxPinchRadiusCm => AppSettings.MaxPinchRadiusCm;
+
+    private PinchSymmetryAxes PinchMirrorAxes
+    {
+        get
+        {
+            if (!_settings.PinchSymmetry)
+                return PinchSymmetryAxes.None;
+            var axes = PinchSymmetryAxes.None;
+            if (_settings.PinchSymmetryX)
+                axes |= PinchSymmetryAxes.X;
+            if (_settings.PinchSymmetryY)
+                axes |= PinchSymmetryAxes.Y;
+            if (_settings.PinchSymmetryZ)
+                axes |= PinchSymmetryAxes.Z;
+            return axes;
+        }
+    }
+
+    /// <summary>Whether Pinch also pulls mirrored patches of cloth.</summary>
+    public bool PinchSymmetry
+    {
+        get => _settings.PinchSymmetry;
+        set
+        {
+            if (_settings.PinchSymmetry == value)
+                return;
+            _settings.PinchSymmetry = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryX
+    {
+        get => _settings.PinchSymmetryX;
+        set
+        {
+            if (_settings.PinchSymmetryX == value)
+                return;
+            _settings.PinchSymmetryX = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryY
+    {
+        get => _settings.PinchSymmetryY;
+        set
+        {
+            if (_settings.PinchSymmetryY == value)
+                return;
+            _settings.PinchSymmetryY = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryZ
+    {
+        get => _settings.PinchSymmetryZ;
+        set
+        {
+            if (_settings.PinchSymmetryZ == value)
+                return;
+            _settings.PinchSymmetryZ = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    private void ApplyPinchSymmetry()
+    {
+        _simulation.SetPinchSymmetry(PinchMirrorAxes);
+        TrySaveSettings();
+    }
+
+    /// <summary>The garment's vertical middle, used to place the mirrored Y brush guide.</summary>
+    public double PinchMirrorPlaneY(string pieceId)
+    {
+        var garment = _workspace.Document.GarmentOfPiece(pieceId);
+        if (garment == null)
+            return 0;
+        float min = float.MaxValue;
+        float max = float.MinValue;
+        foreach (var pieceMesh in _workspace.MeshFor(garment).Pieces)
+        {
+            var piece = garment.FindPiece(pieceMesh.PieceId);
+            if (piece == null)
+                continue;
+            foreach (var point in Mesher.CurrentPositions(piece, pieceMesh))
+            {
+                min = MathF.Min(min, point.Y);
+                max = MathF.Max(max, point.Y);
+            }
+        }
+        return min <= max ? (min + max) * 0.5f : 0;
+    }
 
     public void StepPinchRadius(int direction)
     {

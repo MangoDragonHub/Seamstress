@@ -790,4 +790,136 @@ public class SimulationTests : IClassFixture<AvatarFixture>
         Assert.True(fine >= 1, "the nearest particle is always held");
         Assert.True(fine < broad, "shrinking the radius releases cloth at the rim");
     }
+
+    private static ClothSolver SymmetricClothSolver(params float[] panelZ)
+    {
+        ClothSolver.UseGpu = Environment.GetEnvironmentVariable("SEAMSTRESS_TEST_GPU") == "1";
+        ClothSolver.GpuWithSelfCollision = false;
+        var ws = new Workspace();
+        var garment = ws.AddGarment("Symmetric cloth");
+        if (panelZ.Length == 0)
+            panelZ = new[] { 0f };
+        foreach (float z in panelZ)
+        {
+            var piece = ws.AddPiece(new[]
+            {
+                new Vector2(0, 0), new Vector2(40, 0), new Vector2(40, 20), new Vector2(0, 20),
+            }, "Rectangle")!;
+            piece.Placement.Position = new Vector3(0, 1, z);
+        }
+        var settings = new SimulationSettings { Gravity = 0, Substeps = 1, SelfCollision = false, GroundPlane = false };
+        return ClothSolver.Create(new[] { ws.MeshFor(garment) }, Array.Empty<GarmentMesh>(), null, settings);
+    }
+
+    private static int NearestIndex(IReadOnlyList<Vector3> positions, Vector3 point)
+    {
+        int best = -1;
+        float bestDistance = float.MaxValue;
+        for (int i = 0; i < positions.Count; i++)
+        {
+            float d = Vector3.DistanceSquared(positions[i], point);
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    [Fact]
+    public void PinchSymmetryMirrorsAcrossX()
+    {
+        var solver = SymmetricClothSolver();
+        var start = solver.Positions.ToArray();
+        int primary = NearestIndex(start, new Vector3(0.1f, 1f, 0f));
+        int mirrored = NearestIndex(start, new Vector3(-start[primary].X, start[primary].Y, start[primary].Z));
+        solver.SetPinchSymmetry(PinchSymmetryAxes.X);
+        solver.BeginPinch(start[primary], 0.05f);
+        solver.Step();
+        Assert.Equal(2, solver.PinchHandCount);
+
+        float before = solver.Positions[mirrored].X;
+        solver.MovePinch(start[primary] + new Vector3(0.12f, 0f, 0f));
+        for (int i = 0; i < 20; i++)
+            solver.Step();
+        solver.FlushGpu();
+        _output.WriteLine($"mirrored X {before:0.000} -> {solver.Positions[mirrored].X:0.000}");
+        Assert.True(solver.Positions[primary].X > start[primary].X + 0.05f, "the grabbed patch follows the hand");
+        Assert.True(solver.Positions[mirrored].X < before - 0.05f, "the mirrored patch moves the other way");
+    }
+
+    [Fact]
+    public void PinchSymmetryMirrorsAcrossY()
+    {
+        var solver = SymmetricClothSolver();
+        var start = solver.Positions.ToArray();
+        int primary = NearestIndex(start, new Vector3(0.05f, 1.05f, 0f));
+        float planeY = (start.Min(p => p.Y) + start.Max(p => p.Y)) * 0.5f;
+        int mirrored = NearestIndex(start, new Vector3(start[primary].X, 2f * planeY - start[primary].Y, start[primary].Z));
+        solver.SetPinchSymmetry(PinchSymmetryAxes.Y);
+        solver.BeginPinch(start[primary], 0.04f);
+        solver.Step();
+        Assert.Equal(2, solver.PinchHandCount);
+
+        float before = solver.Positions[mirrored].Y;
+        solver.MovePinch(start[primary] + new Vector3(0f, 0.1f, 0f));
+        for (int i = 0; i < 20; i++)
+            solver.Step();
+        solver.FlushGpu();
+        _output.WriteLine($"mirrored Y {before:0.000} -> {solver.Positions[mirrored].Y:0.000}");
+        Assert.True(solver.Positions[mirrored].Y < before - 0.02f, "the mirrored patch moves the other way");
+    }
+
+    [Fact]
+    public void PinchSymmetryUsesEveryAxisCombination()
+    {
+        var solver = SymmetricClothSolver();
+        var start = solver.Positions.ToArray();
+        int primary = NearestIndex(start, new Vector3(0.1f, 1.05f, 0f));
+        solver.SetPinchSymmetry(PinchSymmetryAxes.X | PinchSymmetryAxes.Y);
+        solver.BeginPinch(start[primary], 0.04f);
+        solver.Step();
+        Assert.Equal(4, solver.PinchHandCount);
+    }
+
+    [Fact]
+    public void PinchSymmetryMirrorsAcrossZ()
+    {
+        var solver = SymmetricClothSolver(0.1f, -0.1f);
+        var start = solver.Positions.ToArray();
+        int primary = NearestIndex(start, new Vector3(0.1f, 1f, 0.1f));
+        int mirrored = NearestIndex(start, new Vector3(start[primary].X, start[primary].Y, -start[primary].Z));
+        solver.SetPinchSymmetry(PinchSymmetryAxes.Z);
+        solver.BeginPinch(start[primary], 0.04f);
+        solver.Step();
+        Assert.Equal(2, solver.PinchHandCount);
+
+        float before = solver.Positions[mirrored].Z;
+        solver.MovePinch(start[primary] + new Vector3(0f, 0f, 0.1f));
+        for (int i = 0; i < 20; i++)
+            solver.Step();
+        solver.FlushGpu();
+        _output.WriteLine($"mirrored Z {before:0.000} -> {solver.Positions[mirrored].Z:0.000}");
+        Assert.True(solver.Positions[mirrored].Z < before - 0.04f, "the mirrored patch moves the other way");
+    }
+
+    [Fact]
+    public void PinchSymmetryCanBeChangedWhileHeld()
+    {
+        var solver = SymmetricClothSolver();
+        var start = solver.Positions.ToArray();
+        int primary = NearestIndex(start, new Vector3(0.1f, 1f, 0f));
+        solver.BeginPinch(start[primary], 0.05f);
+        solver.Step();
+        Assert.Equal(1, solver.PinchHandCount);
+
+        solver.SetPinchSymmetry(PinchSymmetryAxes.X);
+        solver.Step();
+        Assert.Equal(2, solver.PinchHandCount);
+
+        solver.SetPinchSymmetry(PinchSymmetryAxes.None);
+        solver.Step();
+        Assert.Equal(1, solver.PinchHandCount);
+    }
 }

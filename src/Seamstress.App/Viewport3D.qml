@@ -78,6 +78,38 @@ Item {
         return App.imperial ? (cm / 2.54).toFixed(2) + " in" : cm.toFixed(1) + " cm"
     }
 
+    // Mirrored brush guides: every enabled axis combination except the original point.
+    readonly property color pinchMirrorStroke: Qt.alpha(App.themeOverlayText, 0.9)
+    readonly property color pinchMirrorFill: Qt.alpha(App.themeOverlayText, 0.05)
+    function pinchMirrorPoints(centre, planeY) {
+        if (!App.pinchSymmetry)
+            return []
+        const axes = []
+        if (App.pinchSymmetryX) axes.push("x")
+        if (App.pinchSymmetryY) axes.push("y")
+        if (App.pinchSymmetryZ) axes.push("z")
+        if (axes.length === 0)
+            return []
+        const points = []
+        function add(index, mask) {
+            if (index === axes.length) {
+                if (mask.length === 0)
+                    return
+                points.push(Qt.vector3d(mask.includes("x") ? -centre.x : centre.x,
+                                        mask.includes("y") ? 2 * planeY - centre.y : centre.y,
+                                        mask.includes("z") ? -centre.z : centre.z))
+                return
+            }
+            add(index + 1, mask)
+            add(index + 1, mask + axes[index])
+        }
+        add(0, "")
+        return points
+    }
+    function pinchMirrorPlane(pieceId) {
+        return App.pinchSymmetry && App.pinchSymmetryY ? App.pinchMirrorPlaneY(pieceId) : 0
+    }
+
     ListModel { id: pieceModel }
     ListModel { id: colliderModel }
 
@@ -607,7 +639,9 @@ Item {
         visible: root.pinchMode && mouse.pinchRingVisible
         renderStrategy: Canvas.Cooperative
         readonly property var ringState: [root.pinchRadiusCm, root.yaw, root.pitch, root.distance, root.target,
-                                          root.orthographic, width, height, mouse.pinchRingCentre, App.imperial]
+                                          root.orthographic, width, height, mouse.pinchRingCentre, App.imperial,
+                                          App.pinchSymmetry, App.pinchSymmetryX, App.pinchSymmetryY,
+                                          App.pinchSymmetryZ, mouse.pinchMirrorPlaneY]
         onRingStateChanged: Qt.callLater(requestPaint)
         onVisibleChanged: if (visible) requestPaint()
         onPaint: {
@@ -623,6 +657,21 @@ Item {
                 ? 1 / root.magnification
                 : 2 * depth * Math.tan(root.fieldOfView * Math.PI / 360) / Math.max(1, view.height)
             const radius = Math.max(2, (root.pinchRadiusCm / 100) / metresPerPixel)
+            for (const mirror of root.pinchMirrorPoints(centre, mouse.pinchMirrorPlaneY)) {
+                const mp = view.mapFrom3DScene(mirror)
+                const mirrorDepth = Math.max(1e-4, mirror.minus(cam.scenePosition).dotProduct(cam.forward))
+                const mirrorPixels = root.orthographic
+                    ? metresPerPixel
+                    : 2 * mirrorDepth * Math.tan(root.fieldOfView * Math.PI / 360) / Math.max(1, view.height)
+                const mirrorRadius = Math.max(2, (root.pinchRadiusCm / 100) / mirrorPixels)
+                ctx.fillStyle = root.pinchMirrorFill
+                ctx.beginPath(); ctx.arc(mp.x, mp.y, mirrorRadius, 0, Math.PI * 2); ctx.fill()
+                ctx.strokeStyle = root.pinchMirrorStroke
+                ctx.lineWidth = 1.2
+                ctx.setLineDash([4, 4])
+                ctx.beginPath(); ctx.arc(mp.x, mp.y, mirrorRadius, 0, Math.PI * 2); ctx.stroke()
+                ctx.setLineDash([])
+            }
             ctx.fillStyle = Qt.rgba(1, 1, 1, 0.06)
             ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, Math.PI * 2); ctx.fill()
             ctx.strokeStyle = App.themeAnnotation
@@ -669,6 +718,7 @@ Item {
         property real pinchScale: 0
         property vector3d pinchRingCentre: Qt.vector3d(0, 0, 0)
         property bool pinchRingVisible: false
+        property real pinchMirrorPlaneY: 0
         property string ripPieceId: ""
         property var ripPoints: []
         property bool ripPulling: false
@@ -794,6 +844,7 @@ Item {
                     pinchStart = hit.scenePosition
                     pinchRingCentre = hit.scenePosition
                     pinchRingVisible = true
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
                     pinchCanvas.requestPaint()
                     // Metres per pixel at the depth of the grabbed point, so the cloth stays under the cursor.
                     const depth = hit.scenePosition.minus(camera.scenePosition).dotProduct(camera.forward)
@@ -885,8 +936,10 @@ Item {
                 const hit = view.pick(e.x, e.y)
                 const onCloth = hit.objectHit && hit.objectHit.pid
                 pinchRingVisible = !!onCloth
-                if (onCloth)
+                if (onCloth) {
                     pinchRingCentre = hit.scenePosition
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
+                }
                 pinchCanvas.requestPaint()
             }
         }
@@ -912,8 +965,10 @@ Item {
                 const hit = view.pick(e.x, e.y)
                 const onCloth = hit.objectHit && hit.objectHit.pid
                 pinchRingVisible = root.pinchMode && !!onCloth
-                if (onCloth)
+                if (onCloth) {
                     pinchRingCentre = hit.scenePosition
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
+                }
                 pinchCanvas.requestPaint()
             } else if (mode === 7) {
                 if (ripPulling)
@@ -1106,6 +1161,62 @@ Item {
             checkable: true
             checked: root.showAvatar
             onToggled: root.showAvatar = checked
+        }
+    }
+
+    // Symmetry options, shown while Pinch is active. Every combination of the checked axes gets a mirrored hand.
+    Rectangle {
+        id: pinchSymmetryPanel
+        visible: root.pinchMode
+        anchors { top: viewButtons.bottom; right: viewButtons.right; topMargin: 5 }
+        implicitWidth: pinchSymmetryRow.implicitWidth + 16
+        implicitHeight: pinchSymmetryRow.implicitHeight + 6
+        radius: 4
+        color: palette.window
+        border.color: palette.mid
+        border.width: 1
+
+        RowLayout {
+            id: pinchSymmetryRow
+            anchors.centerIn: parent
+            spacing: 2
+            CheckBox {
+                text: tr("Symmetry")
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                checked: App.pinchSymmetry
+                onToggled: App.pinchSymmetry = checked
+                ToolTip.visible: hovered
+                ToolTip.text: tr("Mirror Pinch on the checked axes: X left/right, Y up/down about the garment's middle, Z front/back")
+            }
+            CheckBox {
+                text: "X"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryX
+                onToggled: App.pinchSymmetryX = checked
+            }
+            CheckBox {
+                text: "Y"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryY
+                onToggled: App.pinchSymmetryY = checked
+            }
+            CheckBox {
+                text: "Z"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryZ
+                onToggled: App.pinchSymmetryZ = checked
+            }
         }
     }
 
