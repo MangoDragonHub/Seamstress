@@ -127,6 +127,7 @@ public sealed class SimulationRunner : IDisposable
         Stop();
         for (int i = 0; i < frames; i++)
             _solver.Step();
+        _solver.FlushGpu();
         lock (_gate)
         {
             Array.Copy(_solver.Positions, _front, _front.Length);
@@ -141,6 +142,7 @@ public sealed class SimulationRunner : IDisposable
         RequestStart();
         _thread?.Join();
         _thread = null;
+        _solver.FlushGpu();
     }
 
     /// <summary>

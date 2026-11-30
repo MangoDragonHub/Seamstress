@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Diagnostics;
 using System.Globalization;
 using Seamstress.Core.Editing;
@@ -48,6 +49,7 @@ public class SimulationBenchmarkTests
             ? r : DefaultRepetitions;
         int warmupFrames = int.TryParse(Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH_WARMUP"), out int w) && w >= 0
             ? w : DefaultWarmupFrames;
+        ClothSolver.UseGpu = false;
 
         var workspace = new Workspace();
         workspace.AddTemplate(template);
@@ -60,6 +62,7 @@ public class SimulationBenchmarkTests
         var warmup = ClothSolver.Create(simulated, Array.Empty<GarmentMesh>(), Mannequin.Value.Sdf, settings, colliders);
         for (int i = 0; i < warmupFrames; i++)
             warmup.Step();
+        warmup.Dispose();
 
         var perFrame = new List<double>();
         var cpuPerFrame = new List<double>();
@@ -91,6 +94,7 @@ public class SimulationBenchmarkTests
                 }
             }
             run.Stop();
+            solver.Dispose();
             var cpu = Process.GetCurrentProcess().TotalProcessorTime - cpuBefore;
 
             double msPerFrame = run.Elapsed.TotalMilliseconds / frames;
@@ -116,6 +120,131 @@ public class SimulationBenchmarkTests
             + $"({pacedStepsPerSecond / 60:0.00}x real time, solver headroom {stepsPerSecond / 60:0.00}x)"));
     }
 
+    /// <summary>Measures the viewport's per-frame shell work with and without cached topology.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void ViewportShellCost(string template)
+    {
+        if (Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH") != "1")
+        {
+            _output.WriteLine("Set SEAMSTRESS_BENCH=1 to run the simulation benchmark.");
+            return;
+        }
+        int repetitions = 200;
+        var workspace = new Workspace();
+        workspace.AddTemplate(template);
+        var garment = workspace.Document.Garments[0];
+        var mesh = workspace.MeshFor(garment);
+        var pieces = mesh.Pieces;
+        var positions = new Vector3[pieces.Count][];
+        var triangles = new int[pieces.Count][];
+        var uvs = new Vector2[pieces.Count][];
+        var normals = new Vector3[pieces.Count][];
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var piece = garment.FindPiece(pieces[i].PieceId)!;
+            positions[i] = Mesher.CurrentPositions(piece, pieces[i]);
+            triangles[i] = pieces[i].ShownTriangles(piece.FlipNormals);
+            uvs[i] = new Vector2[positions[i].Length];
+            normals[i] = new Vector3[positions[i].Length];
+        }
+
+        var full = Stopwatch.StartNew();
+        for (int r = 0; r < repetitions; r++)
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                var n = Mesher.ComputeNormals(positions[i], triangles[i]);
+                Mesher.BuildShell(positions[i], n, uvs[i], triangles[i], 0.004f);
+            }
+        full.Stop();
+
+        var topology = new Mesher.ShellTopology[pieces.Count];
+        var shellPositions = new Vector3[pieces.Count][];
+        var shellNormals = new Vector3[pieces.Count][];
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            topology[i] = Mesher.BuildShellTopology(uvs[i], triangles[i], 0.004f);
+            shellPositions[i] = new Vector3[topology[i].VertexCount];
+            shellNormals[i] = new Vector3[topology[i].VertexCount];
+        }
+        var cached = Stopwatch.StartNew();
+        for (int r = 0; r < repetitions; r++)
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                Mesher.ComputeNormals(positions[i], triangles[i], normals[i]);
+                Mesher.FillShell(topology[i], positions[i], normals[i], shellPositions[i], shellNormals[i], 0.004f);
+            }
+        cached.Stop();
+
+        _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"BENCH SHELL {template,-8}: rebuild {full.Elapsed.TotalMilliseconds / repetitions:0.00} ms/tick, "
+            + $"cached {cached.Elapsed.TotalMilliseconds / repetitions:0.00} ms/tick"));
+    }
+
+    /// <summary>Measures solver cost while a hand drags the cloth, which is how real-time interaction runs.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void PinchDrapeTime(string template)
+    {
+        if (Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH") != "1")
+        {
+            _output.WriteLine("Set SEAMSTRESS_BENCH=1 to run the simulation benchmark.");
+            return;
+        }
+        int frames = int.TryParse(Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH_FRAMES"), out int f) && f > 0
+            ? f : 240;
+        int repetitions = int.TryParse(Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH_REPS"), out int r) && r > 0
+            ? r : DefaultRepetitions;
+        bool gpu = Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH_GPU") == "1";
+        ClothSolver.UseGpu = gpu;
+        ClothSolver.GpuWithSelfCollision = gpu;
+
+        var workspace = new Workspace();
+        workspace.AddTemplate(template);
+        var garment = workspace.Document.Garments[0];
+        var simulated = new[] { workspace.MeshFor(garment) };
+        var settings = workspace.Document.Simulation.Clone();
+        var colliders = workspace.Document.Colliders.Select(c => c.Clone()).ToList();
+
+        var perFrame = new List<double>();
+        for (int rep = 0; rep < repetitions; rep++)
+        {
+            var solver = ClothSolver.Create(simulated, Array.Empty<GarmentMesh>(), Mannequin.Value.Sdf, settings, colliders);
+            for (int i = 0; i < 120; i++)
+                solver.Step();
+
+            int grab = solver.Pieces.First(p => p.Simulated).Offset + solver.Pieces.First(p => p.Simulated).Mesh.VertexCount / 2;
+            var centre = solver.Positions[grab];
+            solver.BeginPinch(centre, 0.05f);
+            var times = new double[frames];
+            var clock = new Stopwatch();
+            for (int frame = 0; frame < frames; frame++)
+            {
+                float angle = frame * MathF.Tau / 90f;
+                solver.MovePinch(centre + new Vector3(MathF.Cos(angle) * 0.04f, MathF.Sin(angle) * 0.02f, 0));
+                clock.Restart();
+                solver.Step();
+                clock.Stop();
+                times[frame] = clock.Elapsed.TotalMilliseconds;
+            }
+            solver.FlushGpu();
+            solver.Dispose();
+            Array.Sort(times);
+            double median = times[times.Length / 2];
+            double p95 = times[(int)(times.Length * 0.95)];
+            perFrame.Add(median);
+            _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"BENCH PINCH {template,-8} rep {rep + 1}: {solver.ParticleCount,6} particles, {solver.PinchedParticleCount,3} held, "
+                + $"median {median,7:0.00} ms/frame, p95 {p95,7:0.00} ms, max {times[^1],7:0.00} ms, "
+                + $"{1000 / median,6:0.0} steps/s"));
+        }
+        perFrame.Sort();
+        double overall = perFrame[perFrame.Count / 2];
+        _output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"BENCH PINCH {template,-8} summary: median {overall:0.00} ms/frame, "
+            + $"{1000 / overall:0.0} steps/s, {Math.Min(60, 1000 / overall) / 60:0.00}x real time"));
+    }
+
     /// <summary>Measures the wall-clock time from starting a run until the runner leaves fast-forward mode.</summary>
     [Theory]
     [MemberData(nameof(Cases))]
@@ -128,6 +257,7 @@ public class SimulationBenchmarkTests
         }
         int repetitions = int.TryParse(Environment.GetEnvironmentVariable("SEAMSTRESS_BENCH_REPS"), out int r) && r > 0
             ? r : DefaultRepetitions;
+        ClothSolver.UseGpu = false;
 
         var workspace = new Workspace();
         workspace.AddTemplate(template);
@@ -147,6 +277,7 @@ public class SimulationBenchmarkTests
                 Thread.Sleep(2);
             clock.Stop();
             runner.Stop();
+            solver.Dispose();
 
             long frames = runner.Frame;
             double fastForward = clock.Elapsed.TotalMilliseconds;

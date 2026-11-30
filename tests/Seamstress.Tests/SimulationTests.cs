@@ -61,6 +61,8 @@ public class SimulationTests : IClassFixture<AvatarFixture>
 
     private (Workspace, SimulationController) Setup(params string[] templates)
     {
+        ClothSolver.UseGpu = Environment.GetEnvironmentVariable("SEAMSTRESS_TEST_GPU") == "1";
+        ClothSolver.GpuWithSelfCollision = false;
         var ws = new Workspace();
         foreach (var t in templates)
             ws.AddTemplate(t);

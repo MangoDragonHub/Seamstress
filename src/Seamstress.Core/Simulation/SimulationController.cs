@@ -117,7 +117,9 @@ public sealed class SimulationController : IDisposable
             _runner = null;
             _garments.Clear();
             _workspace.History.Commit();
-            return runner.Error;
+            string? error = runner.Error;
+            runner.Solver.Dispose();
+            return error;
         }
         finally
         {
@@ -125,5 +127,14 @@ public sealed class SimulationController : IDisposable
         }
     }
 
-    public void Dispose() => _runner?.Dispose();
+    public void Dispose()
+    {
+        var runner = _runner;
+        _runner = null;
+        if (runner == null)
+            return;
+        runner.Stop();
+        runner.Solver.Dispose();
+        runner.Dispose();
+    }
 }

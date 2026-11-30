@@ -20,6 +20,11 @@ internal sealed class ViewportSync : IDisposable
         public string Key = "";
         public int Hash;
         public string Url = "";
+        public string NormalKey = "";
+        public Vector3[]? Normals;
+        public Mesher.ShellTopology? Shell;
+        public Vector3[]? ShellPositions;
+        public Vector3[]? ShellNormals;
         public readonly Queue<string> Files = new();
     }
 
@@ -194,7 +199,16 @@ internal sealed class ViewportSync : IDisposable
             {
                 var piece = garment.FindPiece(mesh.Pieces[i].PieceId)!;
                 positions[i] = Mesher.CurrentPositions(piece, mesh.Pieces[i]);
-                normals[i] = Mesher.ComputeNormals(positions[i], mesh.Pieces[i].ShownTriangles(piece.FlipNormals));
+                if (!_entries.TryGetValue(piece.Id, out var entry))
+                    _entries[piece.Id] = entry = new Entry();
+                string normalKey = mesh.Pieces[i].Key + "|" + piece.FlipNormals;
+                if (entry.Normals == null || entry.Normals.Length != positions[i].Length || entry.NormalKey != normalKey)
+                {
+                    entry.Normals = new Vector3[positions[i].Length];
+                    entry.NormalKey = normalKey;
+                }
+                Mesher.ComputeNormals(positions[i], mesh.Pieces[i].ShownTriangles(piece.FlipNormals), entry.Normals);
+                normals[i] = entry.Normals;
             }
             // Shade across closed seams as one surface; draw a thread for stitches that are still apart.
             foreach (var stitch in mesh.Stitches)
@@ -302,10 +316,19 @@ internal sealed class ViewportSync : IDisposable
                 if (entry.Url.Length == 0 || entry.Key != pieceMesh.Key || entry.Hash != signature
                     || !ReferenceEquals(entry.Drape, usesDrape ? piece.Drape : null))
                 {
+                    bool topologyChanged = entry.Shell == null || entry.Key != pieceMesh.Key || entry.Hash != signature;
+                    if (topologyChanged)
+                    {
+                        entry.Shell = Mesher.BuildShellTopology(layout.Map(piece, pieceMesh),
+                            pieceMesh.ShownTriangles(piece.FlipNormals), halfThickness * 2f);
+                        entry.ShellPositions = new Vector3[entry.Shell.VertexCount];
+                        entry.ShellNormals = new Vector3[entry.Shell.VertexCount];
+                    }
+                    Mesher.FillShell(entry.Shell!, positions[i], normals[i],
+                        entry.ShellPositions!, entry.ShellNormals!, halfThickness * 2f);
                     string file = NextFile("p" + piece.Id, entry.Files);
-                    var shell = Mesher.BuildShell(positions[i], normals[i], layout.Map(piece, pieceMesh),
-                        pieceMesh.ShownTriangles(piece.FlipNormals), halfThickness * 2f);
-                    QtMesh.WriteTriangles(file, shell.Positions, shell.Normals, shell.Uvs, shell.Triangles);
+                    QtMesh.WriteTriangles(file, entry.ShellPositions!, entry.ShellNormals!,
+                        entry.Shell!.Uvs, entry.Shell.Triangles);
                     entry.Url = ToUrl(file);
                     entry.Key = pieceMesh.Key;
                     entry.Hash = signature;

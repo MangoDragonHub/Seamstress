@@ -87,6 +87,30 @@ public class MeshTests
     }
 
     [Fact]
+    public void CachedShellTopologyMatchesDirectBuild()
+    {
+        var positions = new[]
+        {
+            new Vector3(0, 0, 0), new Vector3(1, 0, 0.1f), new Vector3(1, 1, -0.05f), new Vector3(0, 1, 0.02f),
+        };
+        var normals = new[] { Vector3.UnitZ, new Vector3(0.1f, 0, 1), new Vector3(-0.1f, 0.2f, 1), Vector3.UnitZ };
+        var uvs = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+        var triangles = new[] { 0, 1, 2, 0, 2, 3 };
+        var skip = new HashSet<long> { ((long)0 << 32) | 1u };
+
+        var direct = Mesher.BuildShell(positions, normals, uvs, triangles, 0.02f, skip);
+        var topology = Mesher.BuildShellTopology(uvs, triangles, 0.02f, skip);
+        var cachedPositions = new Vector3[topology.VertexCount];
+        var cachedNormals = new Vector3[topology.VertexCount];
+        Mesher.FillShell(topology, positions, normals, cachedPositions, cachedNormals, 0.02f);
+
+        Assert.Equal(direct.Positions, cachedPositions);
+        Assert.Equal(direct.Normals, cachedNormals);
+        Assert.Equal(direct.Uvs, topology.Uvs);
+        Assert.Equal(direct.Triangles, topology.Triangles);
+    }
+
+    [Fact]
     public void ShellWithoutThicknessIsAFlatSheet()
     {
         var positions = new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(1, 1, 0) };

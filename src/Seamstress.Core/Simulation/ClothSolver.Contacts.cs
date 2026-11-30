@@ -124,7 +124,7 @@ public sealed partial class ClothSolver
         => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) & mask;
 
     /// <summary>Finds the particle-triangle pairs close enough to touch before the next search.</summary>
-    private void FindContacts()
+    private void FindContacts(float margin = ContactMargin)
     {
         _contactCount = 0;
         var x = Positions;
@@ -132,7 +132,6 @@ public sealed partial class ClothSolver
         if (triCount == 0)
             return;
 
-        const float margin = ContactMargin;
         float cell = MathF.Max(0.04f, margin);
         float inv = 1f / cell;
         int size = 1024;

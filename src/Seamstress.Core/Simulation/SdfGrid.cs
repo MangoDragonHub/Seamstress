@@ -34,6 +34,8 @@ public sealed class SdfGrid
     public int Nz { get; }
     private readonly float[] _d;
 
+    internal ReadOnlySpan<float> Data => _d;
+
     private SdfGrid(Vector3 origin, float cell, int nx, int ny, int nz)
     {
         Origin = origin;

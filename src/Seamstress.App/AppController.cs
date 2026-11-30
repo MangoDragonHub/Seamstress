@@ -60,6 +60,11 @@ public partial class AppController : INotifyPropertyChanged
         // Bands start a round width in the units shown: 3 cm or 1¼ in.
         _editor.InsetWidth = Imperial ? 3.175f : PatternEditor.DefaultInsetWidth;
         _simulation = new SimulationController(_workspace, () => _avatar);
+        // The OpenGL compute solver handles the no-self-collision case by default and leaves cloth-to-cloth contact
+        // on the CPU. Set SEAMSTRESS_GPU=1 to also let it try contacts (experimental) or SEAMSTRESS_GPU=0 to disable it.
+        string gpu = Environment.GetEnvironmentVariable("SEAMSTRESS_GPU") ?? "";
+        ClothSolver.UseGpu = gpu != "0";
+        ClothSolver.GpuWithSelfCollision = gpu == "1";
         _workspace.History.Changed += OnDocumentChanged;
         _workspace.SelectionChanged += OnDocumentChanged;
         _editor.Changed += () => SceneRevision++;

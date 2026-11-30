@@ -63,6 +63,7 @@ public sealed partial class ClothSolver
     private bool[] _sewn = Array.Empty<bool>();
     private const int StallFrames = 45;
 
+
     public IReadOnlyList<ClothPiece> Pieces { get; }
     public SdfGrid? Collider { get; }
     public SimulationSettings Settings { get; }
@@ -404,6 +405,7 @@ public sealed partial class ClothSolver
     /// <summary>Advances the cloth by one display frame (1/60 s of simulated time at time scale 1).</summary>
     public void Step()
     {
+        _gpu?.CompleteReadback();
         int substeps = Math.Clamp(Settings.Substeps, 1, 64);
         float h = FrameTime * Math.Clamp(Settings.TimeScale, 0.05f, 4f) / substeps;
         var x = Positions;
@@ -453,6 +455,8 @@ public sealed partial class ClothSolver
         int searchEvery = Math.Max(1, substeps / Math.Clamp((int)MathF.Ceiling(travel / (0.75f * ContactMargin)), 1, substeps));
 
         UpdatePinch();
+        if (TryStepGpu(h, substeps))
+            return;
         for (int step = 0; step < substeps; step++)
         {
             if (Settings.SelfCollision && step % searchEvery == 0)

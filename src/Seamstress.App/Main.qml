@@ -88,8 +88,9 @@ ApplicationWindow {
         exportOptions.open()
     }
 
-    // Applies the newest simulation frame about 30 times a second; cheap when nothing is running.
-    Timer { interval: 33; running: true; repeat: true; onTriggered: App.tick() }
+    // Applies the newest simulation frame at 60 Hz while a simulation runs and 30 Hz otherwise, so dragging cloth
+    // follows the solver without making the idle interface work harder.
+    Timer { interval: App.simulating ? 16 : 33; running: true; repeat: true; onTriggered: App.tick() }
 
     // Used by automated runs: capture the window, then quit.
     Timer {

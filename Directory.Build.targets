@@ -1,0 +1,25 @@
+<Project>
+  <!-- Silk.NET's GLFW native library is not copied for net8.0 by the package's own targets. Put it next to
+       every executable that may create a compute context (the app and the tests). -->
+  <PropertyGroup>
+    <_SeamstressGlfwRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_SeamstressGlfwRid>
+    <_SeamstressGlfwRid Condition="'$(_SeamstressGlfwRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</_SeamstressGlfwRid>
+    <_SeamstressGlfwRid Condition="'$(_SeamstressGlfwRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">linux-arm64</_SeamstressGlfwRid>
+    <_SeamstressGlfwRid Condition="'$(_SeamstressGlfwRid)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">linux-x64</_SeamstressGlfwRid>
+    <_SeamstressGlfwRid Condition="'$(_SeamstressGlfwRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">osx-arm64</_SeamstressGlfwRid>
+    <_SeamstressGlfwRid Condition="'$(_SeamstressGlfwRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-x64</_SeamstressGlfwRid>
+    <_SeamstressGlfwNativeDir>$(NuGetPackageRoot)ultz.native.glfw/3.4.0/runtimes/$(_SeamstressGlfwRid)/native</_SeamstressGlfwNativeDir>
+  </PropertyGroup>
+  <Target Name="SeamstressCopyGlfwBuild" AfterTargets="Build" Condition="Exists('$(_SeamstressGlfwNativeDir)')">
+    <ItemGroup>
+      <_SeamstressGlfwNative Include="$(_SeamstressGlfwNativeDir)/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SeamstressGlfwNative)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="SeamstressCopyGlfwPublish" AfterTargets="Publish" Condition="Exists('$(_SeamstressGlfwNativeDir)') and '$(PublishDir)' != ''">
+    <ItemGroup>
+      <_SeamstressGlfwNative Include="$(_SeamstressGlfwNativeDir)/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SeamstressGlfwNative)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
