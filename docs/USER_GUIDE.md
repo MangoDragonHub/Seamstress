@@ -61,7 +61,8 @@ returns them to their flat arrangement at any time.
 - Under **Fabric Physics**, pick another **Preset** (try *Silk* or *Denim*) and simulate again to see the
   difference.
 - Under **Topology**, drag **Particle distance** to the left for more faces and finer wrinkles, or to the right
-  for fewer.
+  for fewer. Tick **Subdivide** to add mesh detail on top of that, at the cost of more faces and a longer
+  simulation.
 
 ### 4. Save or export
 
@@ -149,6 +150,7 @@ maps what you already know to where it lives here.
 | Dragging the cloth while simulating | **Pinch** (**G**) in the 3D view; it also works after the simulation has stopped. **Rip** (**X**) tears the cloth along a dragged stroke |
 | Arrangement points | Not available. Place pieces with the gizmo or the numbers under **3D Arrangement**; **Wrap** curls a piece around an arm or leg |
 | Particle Distance | **Topology ▸ Particle distance** (per garment, with a per-piece override) |
+| Mesh subdivision | **Topology ▸ Subdivide** (tickbox) |
 | Mesh type: Triangle / Quad | **Topology ▸ Faces**: Triangles or Quads |
 | Fabric physical property presets | **Fabric Physics ▸ Preset** |
 | Fabric (texture, colour) | **Material** section |
@@ -761,10 +763,16 @@ With several pieces selected, a change applies to all of them.
 
 ![Topology section](images/properties-topology.png)
 
-- **Particle distance** is the target edge length of the mesh, per garment. Smaller means more faces: finer
+- **Particle distance** is the base target edge length of the mesh, per garment. Smaller means more faces: finer
   wrinkles and slower simulation. The face and vertex counts update as you drag.
+- **Subdivide** refines the mesh once: it halves the mesh spacing, so roughly 4× the faces. That gives finer
+  folds and more polygons, at the cost of a longer simulation. It applies on top of particle distance, including
+  per-piece overrides. The panel shows the effective spacing and warns when the mesh becomes very dense.
 - **Faces** chooses **Triangles** (even, near-equilateral) or **Quads** (a grid along the fabric grain).
 - **Piece override** gives the selected piece its own particle distance; 0 means "use the garment's".
+
+Turning subdivision on or off rebuilds the mesh, so any drape or pins placed on the old mesh are discarded;
+simulate again to drape the garment at the new density. Exports use the same refined mesh as the 3D view.
 
 **Garment Thickness** — tick **Enable Thickness? (Apply per Garment)** to give every piece in the active
 garment the same collision thickness. The slider is in centimetres. This overrides the per-piece **Thickness**
@@ -874,6 +882,7 @@ The file is plain JSON meant to be readable and editable by hand:
   "garments": [
     { "name": "Scarf",
       "particleDistance": 2,
+      "subdivided": true,
       "topology": "triangles",
       "pieces": [
         { "name": "Strip",
@@ -888,6 +897,7 @@ The file is plain JSON meant to be readable and editable by hand:
 - A seam's `edge` number *n* means the edge that starts at point *n* of the piece, counting from 0.
 - `holes` lists a piece's holes, each written like `points` and running clockwise. Their points are numbered on
   from the outline's: with four outline points, the first hole's first point (and the edge leaving it) is 4.
+- `subdivided` (true/false) refines the simulation mesh by halving the target spacing. Omit it for no subdivision.
 - Anything left out takes its default, so a minimal file like the one above loads.
 - The `drape` block holds the simulated shape. Deleting it returns the piece to its flat arrangement.
 - Texture paths are stored relative to the project file when the image is in the same folder or below it.
@@ -1220,8 +1230,8 @@ that an arm or leg is not caught between two pieces that are meant to meet.
 **The cloth is bunched up or caught somewhere after simulating.** Turn on **Pinch** (**G**) in the 3D view and
 drag that part of the cloth to where it should sit.
 
-**Simulation is slow.** Raise **Particle distance** (fewer faces), lower **Substeps**, or switch off
-**Cloth-to-cloth collision** while blocking out the garment and turn it back on for the final drape.
+**Simulation is slow.** Raise **Particle distance** (fewer faces), switch off **Subdivide**, lower **Substeps**,
+or switch off **Cloth-to-cloth collision** while blocking out the garment and turn it back on for the final drape.
 
 **One garment hangs through another.** Simulate the inner garment first, then the outer one, with
 **Cloth-to-cloth collision** on. Two loose hems at the same height can still slip past each other.

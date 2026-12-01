@@ -45,8 +45,9 @@ Marvelous Designer.
 - **Properties** – fabric physics per piece (weight, stretch, shear, bend, damping, friction, thickness,
   with presets such as Cotton, Silk, Denim), 3D arrangement, material, UVs.
 - **Layers** – garments, nested groups and pieces, with visibility, rename, grouping.
-- **Topology** – *Particle distance* sets how many faces a garment has (pieces can override it), and each
-  garment can be meshed as triangles or as quads.
+- **Topology** – *Particle distance* sets the base face count of a garment (pieces can override it),
+  *Subdivide* halves the mesh spacing for finer detail at the cost of faces and simulation time,
+  and each garment can be meshed as triangles or as quads.
 - **UVs and materials** – a UV layout view, texel density per piece, a checker preview in 3D, colour and
   texture per material.
 - **Files** – projects are readable JSON (`*.garment.json`, see [samples](samples)).
@@ -274,6 +275,7 @@ Plain JSON, lengths in centimetres for patterns and metres for 3D placement:
   "garments": [
     { "name": "Scarf",
       "particleDistance": 2,
+      "subdivided": true,
       "pieces": [
         { "name": "Strip",
           "points": [ { "at": [0, 0] }, { "at": [120, 0] }, { "at": [120, 20] }, { "at": [0, 20], "curve": [-5, 10] } ] }
@@ -284,8 +286,9 @@ Plain JSON, lengths in centimetres for patterns and metres for 3D placement:
 
 `curve` is the control point that bends the edge leaving that point. A seam joins `edge` *n* of one piece
 (the edge starting at point *n*, counting from 0) to an edge of another. A piece's optional `holes` are written
-like its `points`, run clockwise, and number their points on from the outline's. Anything left out gets a default,
-and the optional `drape` block (the simulated shape) can be deleted to return a piece to its flat placement.
+like its `points`, run clockwise, and number their points on from the outline's. `subdivided` is an optional
+refinement that halves the mesh spacing. Anything left out gets a default, and the optional `drape` block (the
+simulated shape) can be deleted to return a piece to its flat placement.
 
 ## Layout
 

@@ -136,6 +136,8 @@ public static class GarmentFile
                 w.WriteBoolean("visible", g.Visible);
                 w.WriteBoolean("simulateWithOthers", g.SimulateWithOthers);
                 w.WriteNumber("particleDistance", g.ParticleDistance);
+                if (g.Subdivided)
+                    w.WriteBoolean("subdivided", true);
                 if (g.Inflation > 0)
                     w.WriteNumber("inflation", g.Inflation);
                 if (g.Thickness is { } thickness)
@@ -356,6 +358,7 @@ public static class GarmentFile
             garment.Visible = Bool(g, "visible", true);
             garment.SimulateWithOthers = Bool(g, "simulateWithOthers", false);
             garment.ParticleDistance = Math.Clamp(Num(g, "particleDistance", garment.ParticleDistance), 0.3f, 20f);
+            garment.Subdivided = Bool(g, "subdivided", false);
             garment.Inflation = Math.Clamp(Finite(Num(g, "inflation", garment.Inflation), garment.Inflation), 0, 100);
             if (g.TryGetProperty("thickness", out var thickness) && thickness.ValueKind == JsonValueKind.Number)
                 garment.Thickness = Math.Clamp(thickness.GetSingle(), 1f, 50f);

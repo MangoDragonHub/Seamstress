@@ -394,6 +394,18 @@ Pane {
                     value: (root.sel.garment ? root.sel.garment.particleDistance : 2) / root.cmUnit
                     onEdited: (v) => App.setParticleDistance(v * root.cmUnit)
                 }
+                CheckBox {
+                    Layout.fillWidth: true
+                    text: tr("Subdivide")
+                    checked: root.sel.garment ? root.sel.garment.subdivided : false
+                    onToggled: App.setSubdivided(checked)
+                }
+                InfoRow {
+                    visible: root.sel.garment ? root.sel.garment.subdivided : false
+                    label: tr("Effective spacing")
+                    value: root.sel.garment ? ((root.sel.garment.particleDistance / 2) / root.cmUnit).toFixed(2)
+                                                + " " + root.lengthName : ""
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     Label { text: tr("Faces"); Layout.preferredWidth: 118; opacity: 0.85 }
@@ -422,6 +434,21 @@ Pane {
                     opacity: 0.55
                     font.pixelSize: 11
                     text: tr("Smaller distance = more faces: finer wrinkles, slower simulation. Quads export to OBJ and FBX; glTF and MakeHuman always receive triangles.")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    opacity: 0.55
+                    font.pixelSize: 11
+                    text: tr("Subdividing halves the mesh spacing (about 4× the faces). It applies on top of particle distance, including piece overrides; simulation and export get slower.")
+                }
+                Label {
+                    visible: root.sel.garment ? root.sel.garment.vertices >= 150000 : false
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: App.themeWarningText
+                    font.pixelSize: 11
+                    text: tr("High face count: simulation and export may be slow.")
                 }
                 NumberRow {
                     visible: root.sel.kind === "pieces"

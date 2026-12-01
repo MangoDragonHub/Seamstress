@@ -80,6 +80,11 @@ QtObject {
         App.setParticleDistance(1)
         check("more faces at smaller particle distance", selection().garment.faces > faces * 2)
         App.setParticleDistance(2)
+        const unsubdivided = selection().garment.faces
+        App.setSubdivided(true)
+        check("subdivision adds faces", selection().garment.faces > unsubdivided * 3)
+        App.setSubdivided(false)
+        check("subdivision off restores the mesh", selection().garment.faces === unsubdivided)
         check("garment thickness starts unset", selection().garment.thickness === null)
         const garmentId = selection().garment.id
         App.setGarmentThicknessEnabled(garmentId, true)

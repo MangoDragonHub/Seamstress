@@ -100,7 +100,7 @@ public sealed class GarmentMesh
 
 public static class Mesher
 {
-    /// <summary>Builds simulation meshes for every piece of a garment at its current particle distance.</summary>
+    /// <summary>Builds simulation meshes for every piece of a garment at its current particle distance and subdivision setting.</summary>
     public static GarmentMesh Build(Garment garment)
     {
         var pieces = garment.Pieces.Where(p => p.Points.Count >= 3).ToList();
@@ -116,7 +116,7 @@ public static class Mesher
         var parent = new int[segments.Length];
         for (int i = 0; i < pieces.Count; i++)
         {
-            float distance = garment.EffectiveParticleDistance(pieces[i]);
+            float distance = garment.EffectiveMeshDistance(pieces[i]);
             for (int e = 0; e < pieces[i].EdgeCount; e++)
             {
                 int id = edgeOffset[i] + e;
@@ -162,7 +162,7 @@ public static class Mesher
         {
             var counts = new int[pieces[i].EdgeCount];
             Array.Copy(segments, edgeOffset[i], counts, 0, counts.Length);
-            meshes.Add(BuildPiece(pieces[i], counts, garment.EffectiveParticleDistance(pieces[i]), garment.Topology));
+            meshes.Add(BuildPiece(pieces[i], counts, garment.EffectiveMeshDistance(pieces[i]), garment.Topology));
         }
 
         var stitches = new List<Stitch>();

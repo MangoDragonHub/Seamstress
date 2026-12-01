@@ -203,6 +203,33 @@ public class MeshTests
         garment.Pieces.Add(piece);
         AssertSound(piece, Mesher.Build(garment).Pieces[0]);
     }
+
+    [Fact]
+    public void SubdivisionRefinesTheMeshAndKeepsSeams()
+    {
+        var garment = new Garment { ParticleDistance = 2 };
+        var a = Square(40);
+        var b = Square(25);
+        garment.Pieces.Add(a);
+        garment.Pieces.Add(b);
+        garment.Seams.Add(new Seam { A = new EdgeRef(a.Id, 1), B = new EdgeRef(b.Id, 3) });
+
+        int previous = 0;
+        foreach (bool subdivided in new[] { false, true })
+        {
+            garment.Subdivided = subdivided;
+            Assert.Equal((double)(subdivided ? 1f : 2f), (double)garment.EffectiveMeshDistance(a), 4);
+            var mesh = Mesher.Build(garment);
+            AssertSound(a, mesh.Pieces[0]);
+            AssertSound(b, mesh.Pieces[1]);
+            Assert.Equal(mesh.Pieces[0].EdgeChains[1].Length, mesh.Pieces[1].EdgeChains[3].Length);
+            Assert.Equal(mesh.Pieces[0].EdgeChains[1].Length, mesh.Stitches.Count);
+            int faces = mesh.TriangleCount;
+            if (subdivided)
+                Assert.True(faces > previous * 3, $"{faces} faces subdivided should clearly exceed {previous}");
+            previous = faces;
+        }
+    }
 }
 
 public class QuadTests
@@ -323,6 +350,26 @@ public class DocumentTests
         Assert.Equal(new[] { 0, 3, 7 }, loaded.Garments[1].Pieces[0].Pins.OrderBy(i => i));
         Assert.Equal(mesh.Key, loaded.Garments[1].Pieces[0].PinKey);
         Assert.Contains("\"at\": [", json);
+    }
+
+    [Fact]
+    public void SubdivisionRoundTripsAndUndoes()
+    {
+        var ws = new Workspace();
+        var garment = ws.AddTemplate("Tank Top");
+        int faces = ws.MeshFor(garment).FaceCount;
+
+        ws.SetGarmentSubdivided(garment.Id, true);
+        garment = ws.Document.Garments[0];
+        Assert.True(garment.Subdivided);
+        Assert.True(ws.MeshFor(garment).FaceCount > faces * 3);
+        string json = GarmentFile.Serialize(ws.Document);
+        Assert.Contains("\"subdivided\": true", json);
+        Assert.True(GarmentFile.Deserialize(json).Garments[0].Subdivided);
+
+        ws.History.Undo();
+        Assert.False(ws.Document.Garments[0].Subdivided);
+        Assert.Equal(faces, ws.MeshFor(ws.Document.Garments[0]).FaceCount);
     }
 
     [Fact]

@@ -1103,6 +1103,12 @@ public partial class AppController : INotifyPropertyChanged
             _workspace.SetGarmentParticleDistance(garment.Id, (float)value);
     }
 
+    public void SetSubdivided(bool value)
+    {
+        if (_workspace.ActiveGarment is { } garment)
+            _workspace.SetGarmentSubdivided(garment.Id, value);
+    }
+
     public void SetSimulateWithOthers(string garmentId, bool value) => _workspace.SetSimulateWithOthers(garmentId, value);
     public void SetGarmentInflation(double value)
     {

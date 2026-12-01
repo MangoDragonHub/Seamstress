@@ -120,8 +120,11 @@ public sealed class Garment
     /// <summary>When set, this garment is also simulated while another garment is the active one.</summary>
     public bool SimulateWithOthers { get; set; }
 
-    /// <summary>Target edge length of the simulation mesh in centimetres. Smaller means more faces.</summary>
+    /// <summary>Base target edge length of the simulation mesh in centimetres, before subdivision. Smaller means more faces.</summary>
     public float ParticleDistance { get; set; } = 2.0f;
+
+    /// <summary>Whether the simulation mesh is subdivided once, halving its target edge length.</summary>
+    public bool Subdivided { get; set; }
 
     public float Inflation { get; set; }
 
@@ -161,6 +164,7 @@ public sealed class Garment
         Expanded = Expanded,
         SimulateWithOthers = SimulateWithOthers,
         ParticleDistance = ParticleDistance,
+        Subdivided = Subdivided,
         Inflation = Inflation,
         Thickness = Thickness,
         Topology = Topology,
@@ -176,6 +180,10 @@ public sealed class Garment
 
     public float EffectiveParticleDistance(PatternPiece piece)
         => Math.Clamp(piece.ParticleDistance ?? ParticleDistance, 0.3f, 20f);
+
+    /// <summary>Target edge length of the simulation mesh after subdivision, in centimetres.</summary>
+    public float EffectiveMeshDistance(PatternPiece piece)
+        => EffectiveParticleDistance(piece) / (Subdivided ? 2f : 1f);
 
     /// <summary>Collision thickness used by the solver for one of this garment's pieces, in millimetres.</summary>
     public float EffectiveThicknessMm(PatternPiece piece)

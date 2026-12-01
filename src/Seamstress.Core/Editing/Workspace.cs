@@ -57,7 +57,7 @@ public sealed class Workspace
 
     // ---------------------------------------------------------------- meshes
 
-    /// <summary>Simulation mesh of a garment, rebuilt only when its outlines, seams or particle distances change.</summary>
+    /// <summary>Simulation mesh of a garment, rebuilt only when its outlines, seams, particle distances or subdivision setting change.</summary>
     public GarmentMesh MeshFor(Garment garment)
     {
         string key = MeshKey(garment);
@@ -105,6 +105,7 @@ public sealed class Workspace
     {
         var hash = new HashCode();
         hash.Add(garment.ParticleDistance);
+        hash.Add(garment.Subdivided);
         hash.Add(garment.Topology);
         foreach (var piece in garment.Pieces)
         {
@@ -2381,6 +2382,17 @@ public sealed class Workspace
             if (doc.FindGarment(garmentId) is { } garment)
                 garment.ParticleDistance = Math.Clamp(value, 0.3f, 20f);
         }, "garment-pd:" + garmentId);
+    }
+
+    public void SetGarmentSubdivided(string garmentId, bool value)
+    {
+        if (Document.FindGarment(garmentId) is not { } current || current.Subdivided == value)
+            return;
+        History.Execute(Lang.T("Change subdivision"), doc =>
+        {
+            if (doc.FindGarment(garmentId) is { } garment)
+                garment.Subdivided = value;
+        });
     }
 
     public void SetGarmentInflation(string garmentId, float value)
