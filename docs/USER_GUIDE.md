@@ -441,11 +441,15 @@ simulation pulls each stitch shut.
 
 **Moving around**
 
+These are the default camera gestures; they can be changed under **Preferences ▸ Keyboard** (**3D: Orbit**,
+**3D: Pan**, **3D: Zoom** and **3D: Dolly Zoom**).
+
 | To | Do this |
 | --- | --- |
 | Orbit | Ctrl+drag with the left mouse button |
 | Pan | Shift+drag, or drag with the middle or right button |
 | Zoom | Scroll |
+| Dolly zoom | Ctrl+scroll by default, or the gesture set in Preferences (for example Ctrl+middle-drag up/down); moves the camera smoothly closer or farther |
 | Select a piece | Click it (Ctrl+click adds to the selection). Click empty space to deselect |
 | Edit menu | Right-click without dragging |
 | Front / side / back | **1** / **3** / **Ctrl+1** (on the number row or the keypad) |
@@ -1043,7 +1047,7 @@ MakeHuman's body.
 | Viewport | **Renderer** | *Automatic* uses the GPU and falls back to CPU rendering when no GPU driver is found or the GPU failed to start last time. *GPU* and *CPU* force one or the other. Takes effect on the next start. |
 | Viewport | **Grid size** | The size of one square of the ground grid in the 3D view. 10 cm by default, 4 in with imperial units. |
 | Viewport | **Snap step** | The step a piece snaps to when you hold Shift while dragging a move arrow in the 3D view. Starts the same as the grid size; set it smaller for finer steps. |
-| Viewport | **Mouse Sensitivity** | How fast the 3D camera follows the mouse when you drag to orbit or pan. 100% is the usual speed; lower it for finer control, raise it to cover more ground per swipe. |
+| Viewport | **Mouse Sensitivity** | How fast the 3D camera follows the mouse when you drag to orbit, pan or dolly. 100% is the usual speed; lower it for finer control, raise it to cover more ground per swipe. |
 | Viewport | **Pinch size** | How much cloth around the cursor Pinch holds, 5 cm by default. Smaller holds less cloth for finer control, for example when lining up seam edges; larger smooths a broad area. The ring under the cursor shows the size, and **[** / **]** change it from the 3D view. |
 | MakeHuman | **User data folder** | MakeHuman's own data folder, the one containing `data/clothes` (for example `~/makehuman/v1py3`). |
 | MakeHuman | **Base mesh** | MakeHuman's `base.obj`, found in its `data/3dobjs` folder. |
@@ -1128,23 +1132,29 @@ To try a language for one run without changing the saved choice, start Seamstres
 
 ![Preferences, Keyboard page](images/dialog-prefs-keyboard.png)
 
-The **Keyboard** page lists every command that can have a key, grouped like the menus: files, editing, tools,
-handles, view and simulation, including commands that have no key to begin with (such as **Mirror Piece** or
+The **Keyboard** page lists every command that can have a shortcut, grouped like the menus: files, editing, tools,
+handles, view and simulation, including commands that have no shortcut to begin with (such as **Mirror Piece** or
 **3D: Wireframe**).
 
-- **To change a key**, click the button showing it, then press the new key with any of Ctrl, Alt, Shift or
-  Meta — or press a mouse button while listening (middle or right on their own, or the left one with a
-  modifier), which is how the **3D: Orbit** camera gesture is set, for example to orbit with the middle
-  button. **Escape** stops listening without changing anything.
-- **✕** leaves the command without a key. **↺** puts back its default, and **Reset All** puts back every
+- **To add a shortcut**, click **Add key…**, then press the new key with any of Ctrl, Alt, Shift or Meta, a mouse
+  button (middle or right on their own, or the left one with a modifier), or turn the scroll wheel while the row
+  is listening. `MouseMiddle` is the scroll-wheel click. **Escape** stops listening without changing anything.
+- A command can have several shortcuts. Each one is shown as a small tag; click its **×** to remove just that one.
+  **✕** leaves the command without a shortcut. **↺** puts back its default, and **Reset All** puts back every
   default.
+- Mouse-button shortcuts for ordinary commands work anywhere in the window. A right-button shortcut replaces the
+  right-click menu while it is set, and a middle-button shortcut takes precedence over camera panning. Wheel
+  shortcuts are the **2D: Zoom** and **3D: Zoom** commands and act in the view under the pointer. Plain left-click
+  is never a shortcut, so it always belongs to the tool.
+- Camera gestures are kept per view: **2D: Pan**, **2D: Zoom**, **3D: Orbit**, **3D: Pan**, **3D: Zoom** and
+  **3D: Dolly Zoom**. Changing one does not clash with the other view's defaults.
 - **Search** finds a command by name or by key: type `ctrl+d` to see what Ctrl+D does.
-- A key given to two commands turns red and is listed under the table. Such a key does nothing until one of
-  the two is changed, so fix it before saving.
+- A shortcut given to two commands turns red and is listed under the table; remove it from one of them
+  before saving.
 
-The new keys work as soon as you press **Save**, and the menus, tooltips and right-click menu show them.
+The new shortcuts work as soon as you press **Save**, and the menus, tooltips and right-click menu show them.
 They are kept in Seamstress's settings file (`~/.config/Seamstress/settings.json` on Linux), which stores only
-the keys you changed. Keys without Ctrl, Alt or Meta are ignored while you type in a text box, so typing a
+the shortcuts you changed. Keys without Ctrl, Alt or Meta are ignored while you type in a text box, so typing a
 name never switches tools.
 
 ---
@@ -1186,23 +1196,28 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 
 ### Mouse
 
+The views' camera gestures listed below are defaults and can be changed under [Preferences ▸ Keyboard](#keyboard-shortcuts).
+Camera gestures apply only in their own view; mouse-button shortcuts assigned to other commands work anywhere in
+the window.
+
 | | 2D view | 3D view |
 | --- | --- | --- |
 | Left button | The current tool | Click to select; drag a handle to move or rotate; with Pinch on, drag the cloth to pull it; with Rip on, drag across the cloth to tear it |
-| Ctrl + drag (or the button set for **3D: Orbit** in Preferences) | — | Orbit around the avatar |
+| Ctrl + drag (**3D: Orbit**) | — | Orbit around the avatar |
 | Ctrl + click | Add to the selection | Add to the selection |
 | Shift + click | — | Add to the selection |
 | Shift while drawing | Square, circle, a snapped polygon side, or a 15° cut line | — |
-| Shift + drag | — | Pan, except while Ripping: then it tears in a straight line |
+| Shift + drag (**3D: Pan**) | — | Pan, except while Ripping: then it tears in a straight line |
 | Shift + drag (Rip) | — | Tear in a straight line |
 | Shift + drag a move arrow | — | Snap the piece to the grid along that axis |
 | Shift + drag a point (Edit Points) | Snap the point to the grid | — |
 | Shift + drag a point (Transform Points) | Snap the selected points to the grid | — |
 | Shift + drag a piece (Select) | Snap the piece to the grid | — |
-| Middle or right drag | Pan | Pan, unless the **3D: Orbit** gesture uses that button (then it orbits); Shift + drag still pans |
+| Middle or right drag (**2D: Pan** / **3D: Pan**) | Pan | Pan, unless the **3D: Orbit** gesture uses that button (then it orbits); Shift + drag still pans |
 | Right-click | Edit menu | Edit menu |
-| Alt + left drag | Pan | — |
-| Scroll | Zoom about the cursor | Zoom |
+| Alt + left drag (**2D: Pan**) | Pan | — |
+| Scroll (**2D: Zoom** / **3D: Zoom**) | Zoom about the cursor | Zoom |
+| Ctrl + scroll or configured drag (**3D: Dolly Zoom**) | — | Dolly zoom: move the camera smoothly closer or farther; drag up to dolly in, down to dolly out |
 | Double-click | Finish a polygon; add a point on an edge (Edit Points); select every point of a piece | — |
 | Drag (Ruler) | Measure; the ends catch on pattern points | Click or drag between two points on the cloth or avatar |
 | Drag (Cut) | Draw a straight line and cut every visible piece it crosses into separate pieces | — |

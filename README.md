@@ -32,8 +32,8 @@ Marvelous Designer.
   Normals** (Properties) turns a piece that faces the wrong way.
 - **Measuring** – click an edge to read its length, or use the **Ruler** to measure between any two points
   in the pattern or on the cloth and avatar in 3D.
-- **Keyboard** – every shortcut can be changed in Preferences, and right-clicking either view opens the Edit
-  menu.
+- **Keyboard** – every shortcut can be changed in Preferences, including mouse buttons and wheel gestures;
+  right-clicking either view opens the Edit menu.
 - **Languages** – English, Spanish, Brazilian Portuguese, French, Simplified Chinese and Japanese, chosen under
   *Preferences ▸ General* and switched without restarting.
 - **Themes** – the colour scheme is chosen under *Preferences ▸ Themes*: the familiar dark *Default*, a
@@ -219,10 +219,11 @@ the finished garment stays put and the new one drapes over it.
 | I | Inset Band | C | Cut pieces along a drawn line |
 | X | Rip cloth in 3D | G | Pinch cloth in 3D |
 | M | Ruler (2D and 3D) | 5 | Orthographic 3D view on / off |
-| 1 / 3 / Ctrl+1 | 3D front / side / back | Right-click | Edit menu |
+| 1 / 3 / Ctrl+1 | 3D front / side / back | Ctrl+wheel or configured drag | Dolly zoom in 3D |
+| Right-click | Edit menu | | |
 
-Every key can be changed under **File ▸ Preferences ▸ Keyboard**. Double-click a piece in the 2D view to select
-all of its points.
+Every shortcut, including mouse buttons and wheel gestures, can be changed under **File ▸ Preferences ▸ Keyboard**.
+Double-click a piece in the 2D view to select all of its points.
 
 ## MakeHuman
 

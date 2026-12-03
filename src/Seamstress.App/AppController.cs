@@ -276,7 +276,7 @@ public partial class AppController : INotifyPropertyChanged
     /// <summary>Goes up whenever the shortcuts change, so the interface reads them again.</summary>
     public int KeysRevision { get => _keysRevision; private set { _keysRevision = value; Notify(); } }
 
-    /// <summary>Every command as {id, group, name, keys, defaults}, in menu order.</summary>
+    /// <summary>Every command as {id, group, name, keys, defaults, keyboard, mouse, wheel, scope}, in menu order.</summary>
     public string KeyBindingsJson()
         => JsonSerializer.Serialize(KeyBindings.Commands.Select(c => new
         {
@@ -285,13 +285,29 @@ public partial class AppController : INotifyPropertyChanged
             name = Lang.T(c.Name),
             keys = KeyBindings.For(_settings, c.Id),
             defaults = c.Defaults,
+            keyboard = (c.Inputs & KeyInput.Keyboard) != 0,
+            mouse = (c.Inputs & KeyInput.Mouse) != 0,
+            wheel = (c.Inputs & KeyInput.Wheel) != 0,
+            scope = c.Scope ?? "",
         }));
 
     /// <summary>The first key of a command, for menus and tooltips; empty when it has none.</summary>
     public string KeyText(string id) => KeyBindings.For(_settings, id).FirstOrDefault() ?? "";
 
-    /// <summary>Every key of a command, as a JSON array; the 3D view reads its orbit gesture with it.</summary>
+    /// <summary>Every key of a command, as a JSON array; the views read their camera gestures with it.</summary>
     public string KeysJson(string id) => JsonSerializer.Serialize(KeyBindings.For(_settings, id));
+
+    /// <summary>Whether a command answers to a mouse press or wheel turn, with the exact modifiers.</summary>
+    public bool GestureMatches(string id, string button, bool ctrl, bool alt, bool shift, bool meta,
+        int wheelX, int wheelY)
+        => KeyBindings.Matches(KeyBindings.For(_settings, id), button, ctrl, alt, shift, meta, wheelX, wheelY);
+
+    /// <summary>The one global command bound to a mouse press, or empty when none or more than one is.</summary>
+    public string GlobalMouseCommand(string button, bool ctrl, bool alt, bool shift, bool meta)
+        => KeyBindings.GlobalMouseCommand(_settings, button, ctrl, alt, shift, meta) ?? "";
+
+    /// <summary>The mouse buttons global shortcuts use, as a JSON array, so the interface intercepts only those.</summary>
+    public string GlobalMouseButtonsJson() => JsonSerializer.Serialize(KeyBindings.GlobalMouseButtons(_settings));
 
     private static Dictionary<string, string[]> ParseKeys(string json)
     {

@@ -222,6 +222,17 @@ QtObject {
         viewport.orthographic = true
         check("orthographic camera", viewport.activeCamera !== null && viewport.magnification > 0)
         viewport.orthographic = false
+        // Dolly Zoom is a smooth camera move: distance changes while the field of view stays fixed.
+        const dollyDistance = viewport.distance
+        viewport.zoomBy(120)
+        check("dolly zoom moves the camera", viewport.distance < dollyDistance
+              && Math.abs(viewport.fieldOfView - 35) < 1e-9)
+        const dollyCloser = viewport.distance
+        viewport.zoomBy(-120)
+        check("dolly zoom moves back", viewport.distance > dollyCloser
+              && Math.abs(viewport.fieldOfView - 35) < 1e-9)
+        viewport.setView(0, -5)
+        check("dolly zoom resets", Math.abs(viewport.distance - 3.2) < 1e-9)
         App.selectIn3D("", false)
         App.contextSelect(shape.label[0], shape.label[1])
         check("right-click selects the piece under it", selection().kind === "pieces")
@@ -327,6 +338,15 @@ QtObject {
         const bindings = JSON.parse(App.keyBindingsJson())
         check("shortcut registry", bindings.length > 40 && App.keyText("tool.ruler") !== "" && bindings.every(b => window.commands[b.id] !== undefined))
         check("shortcut conflicts reported", JSON.parse(App.keyConflicts(JSON.stringify({ "tool.select": ["M"], "tool.ruler": ["m"] }))).length === 1)
+        check("view gestures registered", bindings.some(b => b.id === "view.orbit" && b.mouse && !b.keyboard && b.scope === "3D")
+              && bindings.some(b => b.id === "view.pan2d" && b.mouse && b.scope === "2D")
+              && bindings.some(b => b.id === "view.zoom3d" && b.wheel && b.scope === "3D")
+              && bindings.some(b => b.id === "view.dolly3d" && b.mouse && b.wheel && b.scope === "3D"))
+        check("global mouse shortcut registry", Array.isArray(JSON.parse(App.globalMouseButtonsJson())))
+        // Opening the Keyboard page creates every row, including the mouse and wheel gestures.
+        preferences.openPage("Keyboard")
+        check("keyboard page builds", preferences.keyboardRowCount > 40 && !preferences.recording)
+        preferences.close()
 
         // Templates, a second garment and per-garment simulation.
         App.addTemplate("Skirt")

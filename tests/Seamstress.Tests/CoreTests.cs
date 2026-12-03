@@ -750,10 +750,27 @@ public class DocumentTests
         Assert.Equal("Num+5", KeyBindings.Normalize("keypad+5"));
         Assert.Equal("Escape", KeyBindings.Normalize("esc"));
         Assert.Equal("", KeyBindings.Normalize("Hyper+X"));
-        // The 3D orbit's mouse gestures are written like keys, with "MouseLeft", "MouseMiddle" or "MouseRight".
+        // The view gestures are written like keys, with mouse buttons and wheel directions.
         Assert.Equal("Ctrl+MouseLeft", KeyBindings.Normalize("ctrl+mouseleft"));
         Assert.Equal("MouseMiddle", KeyBindings.Normalize("MOUSEMIDDLE"));
         Assert.Equal("Shift+MouseRight", KeyBindings.Normalize("shift+mouseright"));
+        Assert.Equal("Wheel", KeyBindings.Normalize("wheel"));
+        Assert.Equal("Shift+WheelUp", KeyBindings.Normalize("shift+wheelup"));
+        Assert.Equal("WheelDown", KeyBindings.Normalize("wheeldown"));
+        Assert.Equal("Ctrl+Wheel", KeyBindings.Normalize("control+wheel"));
+
+        // Matching is exact about the button and modifiers; plain left never navigates or runs a shortcut.
+        Assert.True(KeyBindings.Matches("Ctrl+MouseLeft", "MouseLeft", true, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches("Ctrl+MouseLeft", "MouseLeft", false, false, false, false, 0, 0));
+        Assert.True(KeyBindings.Matches("MouseMiddle", "MouseMiddle", false, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches("MouseLeft", "MouseLeft", false, false, false, false, 0, 0));
+        Assert.True(KeyBindings.Matches("Wheel", "", false, false, false, false, 0, 120));
+        Assert.True(KeyBindings.Matches("WheelUp", "", false, false, false, false, 0, 120));
+        Assert.False(KeyBindings.Matches("WheelUp", "", false, false, false, false, 0, -120));
+        Assert.True(KeyBindings.Matches("WheelDown", "", false, false, false, false, 0, -120));
+        Assert.False(KeyBindings.Matches("Shift+WheelDown", "", false, false, false, false, 0, -120));
+        Assert.True(KeyBindings.Matches("Ctrl+Wheel", "", true, false, false, false, 0, 120));
+        Assert.False(KeyBindings.Matches("Ctrl+Wheel", "", false, false, false, false, 0, 120));
 
         // Every command has a unique id, and the defaults never clash with each other.
         var commands = KeyBindings.Commands;
@@ -790,6 +807,55 @@ public class DocumentTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void MouseShortcutsCanRunAnyCommandAndViewScopesKeepDefaultsApart()
+    {
+        var commands = KeyBindings.Commands;
+        var chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        var settings = new AppSettings();
+
+        // Mouse buttons can be added to an ordinary command without replacing its keyboard key.
+        chosen["edit.undo"] = new[] { "Ctrl+Z", "MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Equal(new[] { "Ctrl+Z", "MouseMiddle" }, KeyBindings.For(settings, "edit.undo"));
+        Assert.Equal("edit.undo", KeyBindings.GlobalMouseCommand(settings, "MouseMiddle", false, false, false, false));
+        Assert.Contains("MouseMiddle", KeyBindings.GlobalMouseButtons(settings));
+
+        // A second global command on the same button is ambiguous and runs nothing.
+        chosen["edit.redo"] = new[] { "MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Null(KeyBindings.GlobalMouseCommand(settings, "MouseMiddle", false, false, false, false));
+
+        // The button is still reported against the two pan defaults because a global shortcut overlaps both views.
+        var clash = Assert.Single(KeyBindings.Conflicts(chosen));
+        Assert.Equal("MouseMiddle", clash.Key);
+        Assert.Contains("Undo", clash.Commands);
+        Assert.Contains("3D: Pan", clash.Commands);
+        Assert.Contains("2D: Pan", clash.Commands);
+
+        // The same gesture in only the 2D and 3D scopes is not a clash.
+        var defaults = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        Assert.Empty(KeyBindings.Conflicts(defaults));
+
+        // Dolly Zoom accepts both wheel and mouse gestures, so it can keep Ctrl+Wheel and add Ctrl+middle-drag.
+        chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        chosen["view.dolly3d"] = new[] { "Ctrl+Wheel", "Ctrl+MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Equal(new[] { "Ctrl+Wheel", "Ctrl+MouseMiddle" }, KeyBindings.For(settings, "view.dolly3d"));
+        Assert.True(KeyBindings.Matches(KeyBindings.For(settings, "view.dolly3d"), "MouseMiddle", true, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches(KeyBindings.For(settings, "view.dolly3d"), "MouseMiddle", false, false, false, false, 0, 0));
+        Assert.Empty(KeyBindings.Conflicts(chosen));
+
+        // Commands that accept only mouse or wheel input ignore keyboard keys, falling back to their default,
+        // and plain left is never stored.
+        settings.Shortcuts["view.orbit"] = new[] { "G" };
+        Assert.Equal(new[] { "Ctrl+MouseLeft" }, KeyBindings.For(settings, "view.orbit"));
+        chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        chosen["edit.undo"] = new[] { "MouseLeft" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Empty(KeyBindings.For(settings, "edit.undo"));
     }
 
     [Fact]

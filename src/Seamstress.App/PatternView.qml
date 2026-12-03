@@ -24,6 +24,30 @@ Item {
     // Right-click without dragging: the Edit menu. Dragging with the right button still pans.
     signal contextMenuRequested()
 
+    // Camera gestures from Preferences: plain left belongs to the tools, modified left can pan.
+    readonly property var panKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.pan2d")) }
+    readonly property var zoomKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.zoom2d")) }
+    function buttonName(button) {
+        return button === Qt.LeftButton ? "MouseLeft"
+             : button === Qt.MiddleButton ? "MouseMiddle"
+             : button === Qt.RightButton ? "MouseRight" : ""
+    }
+    function mouseMatches(id, e) {
+        return App.gestureMatches(id, buttonName(e.button),
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0, 0, 0)
+    }
+    function wheelMatches(id, e) {
+        return App.gestureMatches(id, "",
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0,
+                                  e.angleDelta.x, e.angleDelta.y)
+    }
+
     function sx(x) { return x * zoom + panX }
     function sy(y) { return height - (y * zoom + panY) }
     function wx(px) { return (px - panX) / zoom }
@@ -571,6 +595,9 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         property bool panning: false
+        property bool toolDown: false
+        property bool contextPress: false
+        property int pressButton: 0
         property real lastX: 0
         property real lastY: 0
         property real travelled: 0
@@ -579,10 +606,18 @@ Item {
         onPressed: (e) => {
             root.forceActiveFocus()
             App.constrain = (e.modifiers & Qt.ShiftModifier) !== 0
-            if (e.button === Qt.LeftButton && !(e.modifiers & Qt.AltModifier)) {
-                App.pointerDown(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
-            } else {
+            if (root.mouseMatches("view.pan2d", e)) {
                 panning = true
+                pressButton = e.button
+                lastX = e.x; lastY = e.y
+                travelled = 0
+            } else if (e.button === Qt.LeftButton) {
+                toolDown = true
+                App.pointerDown(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
+            } else if (e.button === Qt.RightButton) {
+                // The right button is not bound to pan, but a click still opens the Edit menu.
+                contextPress = true
+                pressButton = e.button
                 lastX = e.x; lastY = e.y
                 travelled = 0
             }
@@ -595,6 +630,9 @@ Item {
                 root.panY -= e.y - lastY
                 lastX = e.x; lastY = e.y
                 canvas.requestPaint()
+            } else if (contextPress) {
+                travelled += Math.abs(e.x - lastX) + Math.abs(e.y - lastY)
+                lastX = e.x; lastY = e.y
             } else {
                 App.constrain = (e.modifiers & Qt.ShiftModifier) !== 0
                 App.pointerMove(root.wx(e.x), root.wy(e.y), root.tolerance())
@@ -607,21 +645,32 @@ Item {
         onReleased: (e) => {
             if (panning) {
                 panning = false
-                if (e.button === Qt.RightButton && travelled < 4) {
+                if (pressButton === Qt.RightButton && travelled < 4) {
                     if (!root.uv)
                         App.contextSelect(root.wx(e.x), root.wy(e.y))
                     root.contextMenuRequested()
                 }
-            } else if (e.button === Qt.LeftButton) {
+            } else if (contextPress) {
+                contextPress = false
+                if (travelled < 4) {
+                    if (!root.uv)
+                        App.contextSelect(root.wx(e.x), root.wy(e.y))
+                    root.contextMenuRequested()
+                }
+            } else if (toolDown) {
+                toolDown = false
                 App.pointerUp(root.wx(e.x), root.wy(e.y))
             }
         }
         onDoubleClicked: (e) => {
-            if (e.button === Qt.LeftButton)
+            if (e.button === Qt.LeftButton && !root.mouseMatches("view.pan2d", e))
                 App.doubleClick(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
         }
         onWheel: (e) => {
+            if (!root.wheelMatches("view.zoom2d", e))
+                return
             // Zoom about the cursor so the point under it stays put.
+            e.accepted = true
             root.userAdjusted = true
             const factor = Math.pow(1.0015, e.angleDelta.y)
             const cx = root.wx(e.x), cy = root.wy(e.y)

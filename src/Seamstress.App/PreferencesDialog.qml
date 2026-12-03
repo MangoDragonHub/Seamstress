@@ -18,6 +18,7 @@ AppDialog {
 
     // Set while the Keyboard page waits for a key, so the key does not also run its command.
     readonly property bool recording: keyboard.recordingRow >= 0
+    readonly property int keyboardRowCount: keyModel.count
     readonly property var pages: ["General", "Themes", "Viewport", "MakeHuman", "Textures", "Keyboard"]
     readonly property var pageTitles: [tr("General"), tr("Themes"), tr("Viewport"), tr("MakeHuman"), tr("Textures"), tr("Keyboard")]
     // [{code, name}], each language named in itself.
@@ -327,7 +328,7 @@ AppDialog {
                         }
                         Note {
                             Layout.columnSpan: 2
-                            text: tr("How fast the camera follows the mouse in the 3D view when you drag to orbit or pan. 100% is the usual speed.")
+                            text: tr("How fast the camera follows the mouse in the 3D view when you drag to orbit, pan or dolly. 100% is the usual speed.")
                         }
                         Label { text: tr("Pinch size") }
                         RowLayout {
@@ -484,11 +485,16 @@ AppDialog {
                 // Row being given a new key, or -1.
                 property int recordingRow: -1
                 property var conflicts: []
+                // Shared column widths so the header, commands, shortcut tags and actions line up.
+                readonly property int nameWidth: 180
+                readonly property int addWidth: 96
+                readonly property int iconWidth: 26
 
                 function load() {
                     keyModel.clear()
                     for (const b of JSON.parse(App.keyBindingsJson()))
-                        keyModel.append({ cid: b.id, group: b.group, name: b.name, keys: b.keys.join("\n"), defaults: b.defaults.join("\n") })
+                        keyModel.append({ cid: b.id, group: b.group, name: b.name, keys: b.keys.join("\n"),
+                                          defaults: b.defaults.join("\n"), keyboardInput: b.keyboard, mouse: b.mouse, wheel: b.wheel })
                     recordingRow = -1
                     search.text = ""
                     check()
@@ -511,6 +517,27 @@ AppDialog {
                 function setKeys(row, keys) {
                     keyModel.setProperty(row, "keys", keys)
                     check()
+                }
+                function addKey(row, key) {
+                    const current = keyModel.get(row).keys
+                    const list = current === "" ? [] : current.split("\n")
+                    if (list.indexOf(key) < 0)
+                        list.push(key)
+                    setKeys(row, list.join("\n"))
+                }
+                function removeKey(row, key) {
+                    const current = keyModel.get(row).keys
+                    const list = current === "" ? [] : current.split("\n")
+                    setKeys(row, list.filter(k => k !== key).join("\n"))
+                }
+                function listenText(row) {
+                    if (row.keyboardInput)
+                        return root.tr("Press a key or button…")
+                    if (row.mouse && row.wheel)
+                        return root.tr("Press a mouse button or wheel…")
+                    if (row.wheel)
+                        return root.tr("Press the scroll wheel…")
+                    return root.tr("Press a mouse button…")
                 }
 
                 // A key press written the way Qt reads shortcuts, with the modifiers in a fixed order; "" for a
@@ -559,6 +586,21 @@ AppDialog {
                     return parts.join("+")
                 }
 
+                // A wheel turn written the way the viewports read zoom gestures, with the modifiers in the same
+                // fixed order as the keys.
+                function wheelName(deltaY, modifiers) {
+                    const main = deltaY > 0 ? "WheelUp" : deltaY < 0 ? "WheelDown" : ""
+                    if (main === "")
+                        return ""
+                    const parts = []
+                    if (modifiers & Qt.ControlModifier) parts.push("Ctrl")
+                    if (modifiers & Qt.AltModifier) parts.push("Alt")
+                    if (modifiers & Qt.ShiftModifier) parts.push("Shift")
+                    if (modifiers & Qt.MetaModifier) parts.push("Meta")
+                    parts.push(main)
+                    return parts.join("+")
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     TextField {
@@ -576,6 +618,27 @@ AppDialog {
                             keyboard.check()
                         }
                     }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    spacing: 6
+                    Label {
+                        Layout.preferredWidth: keyboard.nameWidth
+                        text: tr("Command")
+                        font.pixelSize: 11
+                        opacity: 0.55
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: tr("Shortcuts")
+                        font.pixelSize: 11
+                        opacity: 0.55
+                    }
+                    Item { Layout.preferredWidth: keyboard.addWidth }
+                    Item { Layout.preferredWidth: keyboard.iconWidth }
+                    Item { Layout.preferredWidth: keyboard.iconWidth }
                 }
 
                 ListModel { id: keyModel }
@@ -605,12 +668,16 @@ AppDialog {
                         required property string name
                         required property string keys
                         required property string defaults
+                        required property bool keyboardInput
+                        required property bool mouse
+                        required property bool wheel
+                        readonly property var keyList: keys === "" ? [] : keys.split("\n")
                         readonly property string query: search.text.trim().toLowerCase()
                         readonly property bool matches: query === "" || name.toLowerCase().indexOf(query) >= 0
                                                         || keys.toLowerCase().split("\n").some(k => k === query || k.indexOf(query) >= 0)
                         readonly property bool listening: keyboard.recordingRow === index
                         width: ListView.view.width - 12
-                        height: matches ? 32 : 0
+                        height: matches ? Math.max(32, keyFlow.implicitHeight + 10) : 0
                         visible: matches
 
                         RowLayout {
@@ -618,17 +685,69 @@ AppDialog {
                             anchors.leftMargin: 8
                             spacing: 6
                             Label {
+                                Layout.preferredWidth: keyboard.nameWidth
+                                Layout.maximumWidth: keyboard.nameWidth
                                 text: keyRow.name
-                                Layout.fillWidth: true
                                 elide: Text.ElideRight
+                            }
+                            // Each key or gesture is removed on its own; the button adds another.
+                            Flow {
+                                id: keyFlow
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: implicitHeight
+                                spacing: 4
+                                Label {
+                                    visible: keyRow.keyList.length === 0
+                                    text: "—"
+                                    opacity: 0.6
+                                    font.pixelSize: 11
+                                }
+                                Repeater {
+                                    model: keyRow.keyList
+                                    delegate: ToolButton {
+                                        id: keyChip
+                                        required property string modelData
+                                        implicitHeight: 24
+                                        leftPadding: 7
+                                        rightPadding: 7
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        Accessible.name: tr("Remove %1").arg(modelData)
+                                        background: Rectangle {
+                                            radius: 4
+                                            border.width: 1
+                                            color: keyChip.down ? palette.mid : keyChip.hovered ? palette.midlight : palette.button
+                                            border.color: keyboard.clashes(keyChip.modelData) ? App.themeDangerText
+                                                        : keyChip.activeFocus ? palette.highlight : palette.mid
+                                        }
+                                        contentItem: RowLayout {
+                                            spacing: 5
+                                            Label {
+                                                text: keyChip.modelData
+                                                font.pixelSize: 11
+                                                color: keyboard.clashes(keyChip.modelData) ? App.themeDangerText : palette.buttonText
+                                            }
+                                            Label {
+                                                text: "×"
+                                                font.pixelSize: 11
+                                                opacity: 0.6
+                                                color: keyboard.clashes(keyChip.modelData) ? App.themeDangerText : palette.buttonText
+                                            }
+                                        }
+                                        onClicked: { keyboard.recordingRow = -1; keyboard.removeKey(keyRow.index, modelData) }
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 500
+                                        ToolTip.text: tr("Remove %1").arg(modelData)
+                                    }
+                                }
                             }
                             // Click, then press the new key. Escape stops listening without a change.
                             Button {
                                 id: keyButton
-                                Layout.preferredWidth: 210
-                                text: keyRow.listening ? root.tr("Press a key or button…") : keyRow.keys === "" ? "—" : keyRow.keys.split("\n").join(",  ")
+                                Layout.preferredWidth: keyboard.addWidth
+                                font.pixelSize: 11
+                                text: keyRow.listening ? keyboard.listenText(keyRow) : tr("Add key…")
                                 highlighted: keyRow.listening
-                                palette.buttonText: !keyRow.listening && keyboard.clashes(keyRow.keys) ? App.themeDangerText : root.palette.buttonText
                                 onClicked: {
                                     keyboard.recordingRow = keyRow.listening ? -1 : keyRow.index
                                     if (keyboard.recordingRow >= 0)
@@ -642,16 +761,19 @@ AppDialog {
                                         keyboard.recordingRow = -1
                                         return
                                     }
+                                    if (!keyRow.keyboardInput)
+                                        return
                                     const name = keyboard.keyName(e)
                                     if (name === "")
                                         return
-                                    keyboard.setKeys(keyRow.index, name)
+                                    keyboard.addKey(keyRow.index, name)
                                     keyboard.recordingRow = -1
                                 }
-                                // While listening, a mouse button can be the new binding too, for the 3D orbit's
-                                // gestures: the press is taken here so the button's own click does not stop it.
+                                // While listening, a mouse button or wheel can be the new binding too. The press
+                                // is taken here so the button's own click does not stop the listening.
                                 MouseArea {
                                     anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                     onPressed: (e) => {
                                         if (!keyRow.listening) {
                                             // The plain click that starts the listening, as the button's click did.
@@ -663,20 +785,36 @@ AppDialog {
                                             keyboard.recordingRow = -1      // a plain click still cancels the listening
                                             return
                                         }
+                                        if (!keyRow.mouse)
+                                            return
                                         const name = keyboard.gestureName(e.button, e.modifiers)
                                         if (name !== "") {
-                                            keyboard.setKeys(keyRow.index, name)
+                                            keyboard.addKey(keyRow.index, name)
                                             keyboard.recordingRow = -1
                                         }
+                                    }
+                                    onWheel: (e) => {
+                                        if (!keyRow.listening || !keyRow.wheel) {
+                                            e.accepted = false
+                                            return
+                                        }
+                                        const name = keyboard.wheelName(e.angleDelta.y, e.modifiers)
+                                        if (name === "")
+                                            return
+                                        e.accepted = true
+                                        keyboard.addKey(keyRow.index, name)
+                                        keyboard.recordingRow = -1
                                     }
                                 }
                                 onActiveFocusChanged: if (!activeFocus && keyRow.listening) keyboard.recordingRow = -1
                                 ToolTip.visible: hovered && !keyRow.listening
                                 ToolTip.delay: 500
-                                ToolTip.text: tr("Click, then press a key or mouse button (Escape cancels)")
+                                ToolTip.text: tr("Click, then press a key, mouse button or wheel (Escape cancels)")
                             }
                             ToolButton {
+                                Layout.preferredWidth: keyboard.iconWidth
                                 text: "✕"
+                                font.pixelSize: 13
                                 enabled: keyRow.keys !== ""
                                 onClicked: { keyboard.recordingRow = -1; keyboard.setKeys(keyRow.index, "") }
                                 ToolTip.visible: hovered
@@ -684,7 +822,9 @@ AppDialog {
                                 ToolTip.text: tr("No key")
                             }
                             ToolButton {
+                                Layout.preferredWidth: keyboard.iconWidth
                                 text: "↺"
+                                font.pixelSize: 13
                                 enabled: keyRow.keys !== keyRow.defaults
                                 onClicked: { keyboard.recordingRow = -1; keyboard.setKeys(keyRow.index, keyRow.defaults) }
                                 ToolTip.visible: hovered
@@ -702,8 +842,9 @@ AppDialog {
                     color: App.themeDangerText
                     font.pixelSize: 11
                     text: keyboard.conflicts.map(c => tr("%1 is used by %2.").arg(c.key).arg(c.names.join(tr(" and ")))).join("  ")
-                          + "  " + tr("A key given to two commands does nothing until one of them is changed.")
+                          + "  " + tr("A shortcut given to two commands is used by more than one; remove it from one of them.")
                 }
+                Note { text: tr("Mouse-button shortcuts work anywhere; a right-button shortcut replaces the right-click menu. Wheel shortcuts zoom the view under the pointer.") }
                 Note { text: tr("Changes take effect when you press Save.") }
             }
         }
