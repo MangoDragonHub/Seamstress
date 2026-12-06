@@ -13,7 +13,7 @@ namespace Seamstress.Core.IO;
 public static class GarmentFile
 {
     public const string FormatName = "seamstress-garment";
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
     public const string Extension = ".garment.json";
 
     public static void Save(Document document, string path)
@@ -177,6 +177,14 @@ public static class GarmentFile
                 w.WriteRawValue(Lines(g.Seams.Select(s =>
                     $"{{ \"id\": {Quote(s.Id)}, \"from\": {{ \"piece\": {Quote(s.A.PieceId)}, \"edge\": {s.A.Edge} }}, "
                     + $"\"to\": {{ \"piece\": {Quote(s.B.PieceId)}, \"edge\": {s.B.Edge} }}, \"reversed\": {(s.Reversed ? "true" : "false")} }}"), 4));
+                if (g.SymmetryAxisX is { } axis)
+                    w.WriteNumber("symmetryAxis", axis);
+                if (g.SymmetryLinks.Count > 0)
+                {
+                    w.WritePropertyName("symmetryLinks");
+                    w.WriteRawValue(Lines(g.SymmetryLinks.Select(l =>
+                        $"{{ \"source\": {Quote(l.SourceId)}, \"mirror\": {Quote(l.MirrorId)} }}"), 4));
+                }
                 w.WriteEndObject();
             }
             w.WriteEndArray();
@@ -396,8 +404,31 @@ public static class GarmentFile
                 seam.Reversed = Bool(s, "reversed", false);
                 garment.Seams.Add(seam);
             }
+            if (g.TryGetProperty("symmetryAxis", out var symmetryAxis) && symmetryAxis.ValueKind == JsonValueKind.Number)
+            {
+                float axis = symmetryAxis.GetSingle();
+                garment.SymmetryAxisX = float.IsFinite(axis) ? axis : null;
+            }
+            foreach (var link in Items(g, "symmetryLinks"))
+            {
+                var pair = new SymmetryLink
+                {
+                    SourceId = Str(link, "source") ?? "",
+                    MirrorId = Str(link, "mirror") ?? "",
+                };
+                garment.SymmetryLinks.Add(pair);
+            }
             // Drop references a hand edit may have broken rather than failing later.
             garment.Seams.RemoveAll(s => !EdgeExists(garment, s.A) || !EdgeExists(garment, s.B));
+            var linked = new HashSet<string>();
+            garment.SymmetryLinks.RemoveAll(l =>
+                l.SourceId == l.MirrorId
+                || garment.FindPiece(l.SourceId) == null
+                || garment.FindPiece(l.MirrorId) == null
+                || !linked.Add(l.SourceId)
+                || !linked.Add(l.MirrorId));
+            if (garment.SymmetryLinks.Count > 0)
+                garment.SymmetryAxisX ??= 0;
             foreach (var group in garment.Groups)
             {
                 if (group.ParentId != null && (garment.FindGroup(group.ParentId) == null || garment.IsGroupWithin(group.ParentId, group.Id)))

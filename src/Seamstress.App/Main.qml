@@ -166,6 +166,8 @@ ApplicationWindow {
         "edit.duplicate": () => App.duplicate(),
         "edit.delete": () => App.deleteSelection(),
         "edit.mirror": () => App.mirror(),
+        "edit.symmetryLink": () => App.linkSymmetry(),
+        "edit.symmetryBreak": () => App.breakSymmetry(),
         "edit.rotateLeft": () => App.rotate(90),
         "edit.rotateRight": () => App.rotate(-90),
         "edit.straighten": () => App.straightenEdges(),
@@ -181,6 +183,7 @@ ApplicationWindow {
         "tool.rectangle": () => App.tool = "Rectangle",
         "tool.ellipse": () => App.tool = "Ellipse",
         "tool.ruler": () => App.tool = "Ruler",
+        "tool.symmetry": () => App.tool = "Symmetry",
         "tool.confirm": () => App.confirmTool(),
         "tool.cancel": () => { viewport.clearRuler(); if (App.pinBrush) App.pinBrush = false; else App.cancelTool() },
         "handles.full": () => App.gizmoMode = "Full",
@@ -508,6 +511,8 @@ ApplicationWindow {
                 ToolChoice { label: tr("Ellipse"); tool: "Ellipse"; command: "tool.ellipse"; iconFile: "ellipse.svg"; tip: tr("Drag out an elliptical piece") }
                 GroupDivider {}
                 ToolChoice { label: tr("Ruler"); tool: "Ruler"; command: "tool.ruler"; iconFile: "ruler.svg"; tip: tr("Measure distances in the 2D view, or between two points on the cloth or avatar in the 3D view") }
+                ButtonDivider {}
+                ToolChoice { label: tr("Symmetry"); tool: "Symmetry"; command: "tool.symmetry"; iconFile: "symmetry.svg"; tip: tr("Link selected pieces to mirrored copies and choose the vertical axis they mirror across") }
                 GroupDivider {}
                 ToolButton {
                     display: AbstractButton.IconOnly

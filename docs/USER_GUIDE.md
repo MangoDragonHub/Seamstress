@@ -109,9 +109,10 @@ The toolbar shows each tool as an icon. Hover over an icon to see its name, what
 | 8 | **Rectangle** | B | Drag out a rectangular piece. |
 | 9 | **Ellipse** | O | Drag out an elliptical piece. |
 | 10 | **Ruler** | M | Measure a distance in the 2D view, or between two points on the cloth or avatar in the 3D view (see [Measuring with the Ruler](#measuring-with-the-ruler)). |
-| 11 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
-| 12 | Redo | Ctrl+Shift+Z | Redo. |
-| 13 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
+| 11 | **Symmetry** | Y | Link selected pieces to mirrored copies and drag the vertical axis they mirror across (see [Linked symmetry](#linked-symmetry)). |
+| 12 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
+| 13 | Redo | Ctrl+Shift+Z | Redo. |
+| 14 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
 
 The keys are the defaults; every one of them can be changed in [Preferences ▸ Keyboard](#keyboard-shortcuts).
 
@@ -168,8 +169,8 @@ maps what you already know to where it lives here.
   it with the Edit Points tool; each part is then its own edge.
 - **Units.** Patterns are in centimetres; 3D positions are in metres. To work in inches instead, switch
   **Measurements** to Imperial in [Preferences](#preferences).
-- **Not available yet:** internal lines and darts, seam allowance, linked symmetric patterns, trims
-  (buttons, zippers), pressure and wind, animation, and avatar posing or measurement editing.
+- **Not available yet:** internal lines and darts, seam allowance, trims (buttons, zippers), pressure and
+  wind, animation, and avatar posing or measurement editing.
 
 ---
 
@@ -293,6 +294,23 @@ how big a square is.
 With the **Select** tool (**V**), drag pieces to lay them out. This only changes the 2D layout (and therefore
 the UVs), not the 3D placement. The **Edit** menu also has **Duplicate** (Ctrl+D), **Mirror Piece**, and
 **Rotate 90° Left / Right**. Seams stay attached to the right edges when you mirror, add or remove points.
+
+### Linked symmetry
+
+The **Symmetry** tool (**Y**) keeps a piece and its mirrored copy in step. Select a piece, pick **Symmetry**,
+and press **Link Selected**; the copy is laid out across the garment's dashed symmetry axis and selected.
+Drag the dashed line to put it on the centre front or any other fold line, or type its position in the
+panel. Each garment has one vertical axis in the pattern.
+
+![A bodice half and its linked mirrored copy either side of the dashed symmetry axis, with the Symmetry panel](images/symmetry.png)
+
+While the pair is linked, editing either side also updates the other: dragging points, bending or
+straightening edges, adding or removing points, and moving whole pieces. Each change is a single undo step.
+**Break Link** stops the pair syncing and leaves both pieces as they are; **Edit ▸ Link Symmetry** and
+**Edit ▸ Break Symmetry Link** do the same for the current selection. Cut, Inset Band, Cut Hole, Rip, Mirror
+Piece and Rotate break a link automatically because the piece's topology or orientation changes.
+
+The linked copy is not sewn automatically: use the **Sew** tool on the mirrored edges you need.
 
 ### Moving and rotating several points
 
@@ -1173,6 +1191,7 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 | Q / W / E / R | Handles: all / move only / rotate only / scale only (both views) |
 | P / B / O | Polygon / Rectangle / Ellipse |
 | M | Ruler |
+| Y | Symmetry: link with a mirrored copy and drag the axis they share |
 | U | Switch the 2D view between pattern and UV layout |
 | F | Frame everything in the 2D view |
 | 1 / 3 / Ctrl+1 | 3D view from the front / side / back (number row or keypad) |
@@ -1224,6 +1243,7 @@ the window.
 | Drag (Rip) | — | Tear the piece under the stroke; if the tear separates it, the new pieces appear in 2D |
 | Drag a box (Sew) | Choose edges to sew, then press Enter to pair the closest ones | — |
 | Click / drag an edge (Inset Band) | Choose the edge, or drop it again; drag inward to set the band's width | — |
+| Drag the dashed line (Symmetry) | Move the garment's vertical symmetry axis | — |
 | Drag on empty space (Transform Points) | Box-select points | — |
 
 ---

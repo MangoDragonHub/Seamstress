@@ -540,6 +540,24 @@ public sealed class Workspace
         }
         foreach (var id in _meshes.Keys.Where(id => Document.FindGarment(id) == null).ToList())
             _meshes.Remove(id);
+        foreach (var garment in Document.Garments)
+        {
+            int before = garment.SymmetryLinks.Count;
+            var linked = new HashSet<string>();
+            garment.SymmetryLinks.RemoveAll(l =>
+                l.SourceId == l.MirrorId
+                || garment.FindPiece(l.SourceId) == null
+                || garment.FindPiece(l.MirrorId) == null
+                || !linked.Add(l.SourceId)
+                || !linked.Add(l.MirrorId));
+            if (garment.SymmetryLinks.Count > 0 && garment.SymmetryAxisX is null)
+            {
+                garment.SymmetryAxisX = 0;
+                changed = true;
+            }
+            if (garment.SymmetryLinks.Count != before)
+                changed = true;
+        }
         foreach (string id in PinSelection.Keys.Where(id => Document.FindPiece(id) == null).ToList())
         {
             PinSelection.Remove(id);
@@ -782,6 +800,7 @@ public sealed class Workspace
     {
         garment.Pieces.RemoveAll(p => ids.Contains(p.Id));
         garment.Seams.RemoveAll(s => ids.Contains(s.A.PieceId) || ids.Contains(s.B.PieceId));
+        BreakLinks(garment, ids);
     }
 
     /// <summary>Deletes a garment, a group (its contents move to the parent) or a piece by id.</summary>
@@ -1212,6 +1231,7 @@ public sealed class Workspace
         History.Execute(cutterIds.Count == 1 ? Lang.T("Cut hole") : Lang.F("Cut {0} holes", cutterIds.Count), doc =>
         {
             var garment = doc.GarmentOfPiece(targetId)!;
+            BreakLinks(garment, new[] { targetId });
             var target = garment.FindPiece(targetId)!;
             var offsets = new Dictionary<string, Vector2>();
             foreach (var cutterId in cutterIds)
@@ -1363,7 +1383,11 @@ public sealed class Workspace
         History.Execute(Lang.T("Inset band"), doc =>
         {
             foreach (var garmentId in garmentIds)
-                CutBands(doc, doc.FindGarment(garmentId)!, chosen, width, before, created);
+            {
+                var garment = doc.FindGarment(garmentId)!;
+                BreakLinks(garment, chosen.Keys);
+                CutBands(doc, garment, chosen, width, before, created);
+            }
         });
         SelectedPieces.Clear();
         SelectedPoint = null;
@@ -1594,6 +1618,12 @@ public sealed class Workspace
         var mappings = new Dictionary<(string Piece, int Edge), (string Piece, int Edge, bool Flipped)>();
         History.Execute(undoName, doc =>
         {
+            foreach (var garment in doc.Garments)
+            {
+                var cutIds = plans.Keys.Where(id => garment.FindPiece(id) != null).ToList();
+                if (cutIds.Count > 0)
+                    BreakLinks(garment, cutIds);
+            }
             foreach (var (pieceId, plan) in plans)
             {
                 var garment = doc.GarmentOfPiece(pieceId)!;
@@ -2039,6 +2069,190 @@ public sealed class Workspace
         }
     }
 
+    /// <summary>
+    /// Duplicates each selected piece of the active garment that is not linked yet, mirrors the copy across the
+    /// garment's symmetry axis and links the pair so edits to either side stay mirrored. Returns the new pieces,
+    /// which become the selection. <paramref name="axisX"/> is used when the garment has no axis yet.
+    /// </summary>
+    public List<PatternPiece> LinkSymmetry(IReadOnlyCollection<string> pieceIds, float axisX = 0)
+    {
+        var created = new List<PatternPiece>();
+        var garment = ActiveGarment;
+        if (garment == null)
+            return created;
+        var sources = pieceIds
+            .Select(id => garment.FindPiece(id))
+            .OfType<PatternPiece>()
+            .Where(p => p.Points.Count >= 3 && garment.FindSymmetryLink(p.Id) == null)
+            .DistinctBy(p => p.Id)
+            .ToList();
+        if (sources.Count == 0)
+            return created;
+        string garmentId = garment.Id;
+        History.Execute(Lang.T("Link symmetry"), doc =>
+        {
+            var target = doc.FindGarment(garmentId);
+            if (target == null)
+                return;
+            float axis = target.SymmetryAxisX ?? (float.IsFinite(axisX) ? axisX : 0);
+            target.SymmetryAxisX = axis;
+            foreach (var source in sources)
+            {
+                if (target.FindPiece(source.Id) is not { } original || target.FindSymmetryLink(original.Id) != null)
+                    continue;
+                var mirror = original.Clone();
+                mirror.Id = Document.NewId();
+                mirror.Name = doc.UniqueName(Lang.F("{0} mirror", original.Name));
+                mirror.ClearDrape();
+                mirror.ClearPins();
+                MirrorPieceGeometry(original, mirror, axis);
+                int at = target.Pieces.IndexOf(original);
+                target.Pieces.Insert(at < 0 ? target.Pieces.Count : at + 1, mirror);
+                int listed = target.LayerOrder.IndexOf(original.Id);
+                if (listed >= 0)
+                    target.LayerOrder.Insert(listed + 1, mirror.Id);
+                target.SymmetryLinks.Add(new SymmetryLink { SourceId = original.Id, MirrorId = mirror.Id });
+                created.Add(mirror);
+            }
+        });
+        if (created.Count > 0)
+        {
+            SelectedPieces.Clear();
+            foreach (var piece in created)
+                SelectedPieces.Add(piece.Id);
+            SelectionChanged?.Invoke();
+        }
+        return created;
+    }
+
+    /// <summary>Removes the symmetry links of the selected pieces; both pieces stay as they are.</summary>
+    public void BreakSymmetry(IReadOnlyCollection<string> pieceIds)
+    {
+        if (pieceIds.Count == 0)
+            return;
+        var ids = pieceIds.ToHashSet();
+        if (!Document.Garments.Any(g => g.SymmetryLinks.Any(l => ids.Contains(l.SourceId) || ids.Contains(l.MirrorId))))
+            return;
+        History.Execute(Lang.T("Break symmetry link"), doc =>
+        {
+            foreach (var garment in doc.Garments)
+                BreakLinks(garment, ids);
+        });
+    }
+
+    /// <summary>
+    /// Moves a garment's symmetry axis and re-mirrors its linked pieces. When <paramref name="live"/> is set the caller
+    /// already has an undo transaction open (a drag), so no new one is started.
+    /// </summary>
+    public void SetSymmetryAxis(string garmentId, float x, bool live = false)
+    {
+        if (!float.IsFinite(x))
+            return;
+        if (Document.FindGarment(garmentId) is not { } garment)
+            return;
+        if (garment.SymmetryAxisX is { } current && MathF.Abs(current - x) < 1e-4f)
+            return;
+        if (live)
+            ApplySymmetryAxis(Document.FindGarment(garmentId)!, x);
+        else
+            History.Execute(Lang.T("Move symmetry axis"), doc =>
+            {
+                if (doc.FindGarment(garmentId) is { } target)
+                    ApplySymmetryAxis(target, x);
+            }, "symmetry-axis:" + garmentId);
+    }
+
+    private static void ApplySymmetryAxis(Garment garment, float axisX)
+    {
+        garment.SymmetryAxisX = axisX;
+        foreach (var link in garment.SymmetryLinks)
+        {
+            var source = garment.FindPiece(link.SourceId);
+            var mirror = garment.FindPiece(link.MirrorId);
+            if (source != null && mirror != null)
+                MirrorPieceGeometry(source, mirror, axisX);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the linked copy of every edited piece a mirror image of it. Edits to the copy update the original as
+    /// well. When both sides of one link are edited in the same action the original wins, so the pair stays exact.
+    /// </summary>
+    public void SyncSymmetry(IReadOnlyCollection<string> editedPieceIds)
+    {
+        if (editedPieceIds.Count == 0)
+            return;
+        var edited = editedPieceIds as HashSet<string> ?? new HashSet<string>(editedPieceIds);
+        foreach (var garment in Document.Garments)
+        {
+            if (garment.SymmetryAxisX is not { } axis)
+                continue;
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceEdited = edited.Contains(link.SourceId);
+                bool mirrorEdited = edited.Contains(link.MirrorId);
+                if (!sourceEdited && !mirrorEdited)
+                    continue;
+                var source = garment.FindPiece(link.SourceId);
+                var mirror = garment.FindPiece(link.MirrorId);
+                if (source == null || mirror == null)
+                    continue;
+                if (mirrorEdited && !sourceEdited)
+                    MirrorPieceGeometry(mirror, source, axis);
+                else
+                    MirrorPieceGeometry(source, mirror, axis);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Rewrites <paramref name="mirror"/> as the reflection of <paramref name="source"/> across the vertical line
+    /// <paramref name="axisX"/>. The loop orientation and winding are kept, and the copy's origin is normalised so its
+    /// local coordinates stay positive.
+    /// </summary>
+    private static void MirrorPieceGeometry(PatternPiece source, PatternPiece mirror, float axisX)
+    {
+        if (source.Points.Count < 3)
+            return;
+        float maxX = float.MinValue;
+        foreach (var point in source.AllPoints())
+            maxX = MathF.Max(maxX, point.Position.X);
+        if (!float.IsFinite(maxX))
+            return;
+        static List<PatternPoint> MirrorLoop(IReadOnlyList<PatternPoint> loop, float maxX)
+            => Outline.Reversed(loop).Select(p => new PatternPoint
+            {
+                Position = new Vector2(maxX - p.Position.X, p.Position.Y),
+                Curve = p.Curve is { } c ? new Vector2(maxX - c.X, c.Y) : null,
+            }).ToList();
+        mirror.Points = MirrorLoop(source.Points, maxX);
+        mirror.Holes = source.Holes.Select(hole => MirrorLoop(hole, maxX)).ToList();
+        mirror.Origin = new Vector2(2 * axisX - source.Origin.X - maxX, source.Origin.Y);
+        mirror.ClearDrape();
+    }
+
+    /// <summary>The point of the piece's mirrored copy that corresponds to <paramref name="index"/>.</summary>
+    private static int MirroredPointIndex(PatternPiece piece, int index)
+    {
+        var (loop, start) = piece.LoopOf(index);
+        int count = loop.Count;
+        return start + (count - (index - start)) % count;
+    }
+
+    /// <summary>The edge of the piece's mirrored copy that corresponds to <paramref name="edge"/>.</summary>
+    private static int MirroredEdgeIndex(PatternPiece piece, int edge)
+    {
+        var (loop, start) = piece.LoopOf(edge);
+        int count = loop.Count;
+        return start + (count - 1 - (edge - start) + count) % count;
+    }
+
+    private static void BreakLinks(Garment garment, IEnumerable<string> pieceIds)
+    {
+        var ids = pieceIds as ICollection<string> ?? pieceIds.ToHashSet();
+        garment.SymmetryLinks.RemoveAll(l => ids.Contains(l.SourceId) || ids.Contains(l.MirrorId));
+    }
+
     public void MirrorSelection()
     {
         var ids = SelectedPieces.ToHashSet();
@@ -2046,6 +2260,8 @@ public sealed class Workspace
             return;
         History.Execute(Lang.T("Mirror"), doc =>
         {
+            foreach (var garment in doc.Garments)
+                BreakLinks(garment, ids);
             foreach (var garment in doc.Garments)
             {
                 foreach (var piece in garment.Pieces.Where(p => ids.Contains(p.Id)))
@@ -2093,6 +2309,8 @@ public sealed class Workspace
         float cos = MathF.Cos(r), sin = MathF.Sin(r);
         History.Execute(Lang.T("Rotate"), doc =>
         {
+            foreach (var garment in doc.Garments)
+                BreakLinks(garment, ids);
             foreach (var piece in doc.AllPieces().Where(p => ids.Contains(p.Id)))
             {
                 var (min, max) = Outline.Bounds(piece);
@@ -2122,18 +2340,43 @@ public sealed class Workspace
             var piece = garment?.FindPiece(pieceId);
             if (garment == null || piece == null || edge < 0 || edge >= piece.EdgeCount)
                 return;
-            var (loop, start) = piece.LoopOf(edge);
-            loop[edge - start].Curve = null;
-            loop.Insert(edge - start + 1, new PatternPoint { Position = localPosition });
-            foreach (var seam in garment.Seams)
+            PatternPiece? partner = null;
+            int partnerEdge = 0;
+            Vector2 partnerLocal = default;
+            if (garment.SymmetryAxisX is { } axis && garment.FindSymmetryLink(pieceId) is { } link)
             {
-                if (seam.A.PieceId == pieceId && seam.A.Edge > edge)
-                    seam.A.Edge++;
-                if (seam.B.PieceId == pieceId && seam.B.Edge > edge)
-                    seam.B.Edge++;
+                partner = garment.FindPiece(link.SourceId == pieceId ? link.MirrorId : link.SourceId);
+                if (partner != null)
+                {
+                    partnerEdge = MirroredEdgeIndex(piece, edge);
+                    var world = piece.Origin + localPosition;
+                    partnerLocal = new Vector2(2 * axis - world.X, world.Y) - partner.Origin;
+                }
+            }
+            InsertPointOnPiece(garment, piece, edge, localPosition);
+            if (partner != null)
+            {
+                InsertPointOnPiece(garment, partner, partnerEdge, partnerLocal);
+                MirrorPieceGeometry(piece, partner, garment.SymmetryAxisX!.Value);
             }
         });
         SelectPoint(pieceId, edge + 1);
+    }
+
+    private static void InsertPointOnPiece(Garment garment, PatternPiece piece, int edge, Vector2 localPosition)
+    {
+        if (edge < 0 || edge >= piece.EdgeCount)
+            return;
+        var (loop, start) = piece.LoopOf(edge);
+        loop[edge - start].Curve = null;
+        loop.Insert(edge - start + 1, new PatternPoint { Position = localPosition });
+        foreach (var seam in garment.Seams)
+        {
+            if (seam.A.PieceId == piece.Id && seam.A.Edge > edge)
+                seam.A.Edge++;
+            if (seam.B.PieceId == piece.Id && seam.B.Edge > edge)
+                seam.B.Edge++;
+        }
     }
 
     /// <summary>
@@ -2145,13 +2388,8 @@ public sealed class Workspace
         var target = Document.FindPiece(pieceId);
         if (target == null || index < 0 || index >= target.PointCount || (!target.InHole(index) && target.Points.Count <= 3))
             return;
-        History.Execute(target.InHole(index) && target.LoopOf(index).Loop.Count <= 3 ? Lang.T("Delete hole") : Lang.T("Delete point"), doc =>
-        {
-            var garment = doc.GarmentOfPiece(pieceId)!;
-            RemovePoints(garment, garment.FindPiece(pieceId)!, new[] { index });
-        });
-        SelectedPoint = null;
-        SelectionChanged?.Invoke();
+        DeletePointsCore(new[] { (pieceId, index) },
+            target.InHole(index) && target.LoopOf(index).Loop.Count <= 3 ? Lang.T("Delete hole") : Lang.T("Delete point"));
     }
 
     /// <summary>
@@ -2162,13 +2400,85 @@ public sealed class Workspace
     {
         if (points.Count == 0)
             return;
-        History.Execute(points.Count == 1 ? Lang.T("Delete point") : Lang.T("Delete points"), doc =>
+        DeletePointsCore(points, points.Count == 1 ? Lang.T("Delete point") : Lang.T("Delete points"));
+    }
+
+    private void DeletePointsCore(IReadOnlyCollection<(string PieceId, int Index)> points, string undoName)
+    {
+        var requested = points.ToList();
+        History.Execute(undoName, doc =>
         {
-            foreach (var group in points.GroupBy(p => p.PieceId))
+            var perPiece = requested.GroupBy(p => p.PieceId)
+                .ToDictionary(g => g.Key, g => g.Select(p => p.Index).ToHashSet());
+            // Deleting one side of a linked pair removes the matching points of the other side too.
+            foreach (var garment in doc.Garments)
+            {
+                if (garment.SymmetryAxisX == null)
+                    continue;
+                var additions = new Dictionary<string, HashSet<int>>();
+                foreach (var link in garment.SymmetryLinks)
+                {
+                    bool sourceChosen = perPiece.TryGetValue(link.SourceId, out var sourcePoints);
+                    bool mirrorChosen = perPiece.TryGetValue(link.MirrorId, out var mirrorPoints);
+                    if (sourceChosen == mirrorChosen)
+                        continue;
+                    if (sourceChosen && garment.FindPiece(link.SourceId) is { } source)
+                    {
+                        if (!additions.TryGetValue(link.MirrorId, out var set))
+                            additions[link.MirrorId] = set = new HashSet<int>();
+                        foreach (int index in sourcePoints!)
+                        {
+                            if (index >= 0 && index < source.PointCount)
+                                set.Add(MirroredPointIndex(source, index));
+                        }
+                    }
+                    else if (mirrorChosen && garment.FindPiece(link.MirrorId) is { } mirror)
+                    {
+                        if (!additions.TryGetValue(link.SourceId, out var set))
+                            additions[link.SourceId] = set = new HashSet<int>();
+                        foreach (int index in mirrorPoints!)
+                        {
+                            if (index >= 0 && index < mirror.PointCount)
+                                set.Add(MirroredPointIndex(mirror, index));
+                        }
+                    }
+                }
+                foreach (var (id, set) in additions)
+                {
+                    if (perPiece.TryGetValue(id, out var existing))
+                        existing.UnionWith(set);
+                    else
+                        perPiece[id] = set;
+                }
+            }
+            foreach (var group in perPiece)
             {
                 var garment = doc.GarmentOfPiece(group.Key);
                 if (garment?.FindPiece(group.Key) is { } piece)
-                    RemovePoints(garment, piece, group.Select(p => p.Index).ToList());
+                    RemovePoints(garment, piece, group.Value);
+            }
+            // When only one side was chosen, its linked copy now has the matching points removed as well; keep the
+            // two outlines exact mirrors of each other.
+            var chosenIds = requested.Select(p => p.PieceId).ToHashSet();
+            foreach (var garment in doc.Garments)
+            {
+                if (garment.SymmetryAxisX is not { } axis)
+                    continue;
+                foreach (var link in garment.SymmetryLinks)
+                {
+                    bool sourceChosen = chosenIds.Contains(link.SourceId);
+                    bool mirrorChosen = chosenIds.Contains(link.MirrorId);
+                    if (sourceChosen == mirrorChosen)
+                        continue;
+                    var source = garment.FindPiece(link.SourceId);
+                    var mirror = garment.FindPiece(link.MirrorId);
+                    if (source == null || mirror == null)
+                        continue;
+                    if (sourceChosen)
+                        MirrorPieceGeometry(source, mirror, axis);
+                    else
+                        MirrorPieceGeometry(mirror, source, axis);
+                }
             }
         });
         SelectedPoint = null;
@@ -2220,9 +2530,21 @@ public sealed class Workspace
     {
         History.Execute(Lang.T("Straighten edge"), doc =>
         {
-            var piece = doc.FindPiece(pieceId);
-            if (piece != null && edge >= 0 && edge < piece.EdgeCount)
-                piece.PointAt(edge).Curve = null;
+            var garment = doc.GarmentOfPiece(pieceId);
+            var piece = garment?.FindPiece(pieceId);
+            if (garment == null || piece == null || edge < 0 || edge >= piece.EdgeCount)
+                return;
+            piece.PointAt(edge).Curve = null;
+            if (garment.SymmetryAxisX != null && garment.FindSymmetryLink(pieceId) is { } link)
+            {
+                var partner = garment.FindPiece(link.SourceId == pieceId ? link.MirrorId : link.SourceId);
+                if (partner != null)
+                {
+                    int mirrored = MirroredEdgeIndex(piece, edge);
+                    if (mirrored >= 0 && mirrored < partner.EdgeCount)
+                        partner.PointAt(mirrored).Curve = null;
+                }
+            }
         });
     }
 

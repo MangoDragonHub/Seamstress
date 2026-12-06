@@ -113,6 +113,7 @@ public partial class AppController : INotifyPropertyChanged
             Notify(nameof(HasFile));
             Notify(nameof(AvatarType));
             Notify(nameof(PinSelectionCount));
+            Notify(nameof(SymmetryAxis));
             EnsureAvatar();
         }
         finally
@@ -1018,6 +1019,49 @@ public partial class AppController : INotifyPropertyChanged
     public void Duplicate() => _workspace.DuplicateSelection();
     public void Mirror() => _workspace.MirrorSelection();
     public void InvertNormals() => _workspace.InvertNormals();
+
+    /// <summary>Makes a mirrored copy of each selected piece and keeps the pair linked while either side is edited.</summary>
+    public void LinkSymmetry()
+    {
+        if (_editor.UvMode)
+            return;
+        var created = _workspace.LinkSymmetry(_workspace.SelectedPieces.ToList(),
+            _workspace.ActiveGarment?.SymmetryAxisX ?? 0);
+        StatusText = created.Count switch
+        {
+            0 => Lang.T("Select a piece that is not linked yet to make it a mirrored copy."),
+            1 => Lang.T("Linked the piece to a mirrored copy."),
+            _ => Lang.F("Linked {0} pieces to mirrored copies.", created.Count),
+        };
+    }
+
+    /// <summary>Stops syncing the selected pieces with their mirrored copies; both pieces stay.</summary>
+    public void BreakSymmetry()
+    {
+        int linked = _workspace.Document.Garments
+            .SelectMany(g => g.SymmetryLinks)
+            .Count(l => _workspace.SelectedPieces.Contains(l.SourceId) || _workspace.SelectedPieces.Contains(l.MirrorId));
+        if (linked == 0)
+        {
+            StatusText = Lang.T("Select a linked piece to break its symmetry link.");
+            return;
+        }
+        _workspace.BreakSymmetry(_workspace.SelectedPieces.ToList());
+        StatusText = linked == 1
+            ? Lang.T("Broke the symmetry link.")
+            : Lang.F("Broke {0} symmetry links.", linked);
+    }
+
+    /// <summary>The active garment's vertical symmetry axis, in pattern centimetres.</summary>
+    public double SymmetryAxis
+    {
+        get => _workspace.ActiveGarment?.SymmetryAxisX ?? 0;
+        set
+        {
+            if (_workspace.ActiveGarment is { } garment)
+                _workspace.SetSymmetryAxis(garment.Id, (float)value);
+        }
+    }
 
     /// <summary>Cuts a hole in one selected piece in the shape of another selected piece lying inside it.</summary>
     public void CutHole()

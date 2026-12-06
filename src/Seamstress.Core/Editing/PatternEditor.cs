@@ -31,6 +31,9 @@ public enum PatternTool
 
     /// <summary>Cuts pieces in two along a line drawn across them.</summary>
     Cut,
+
+    /// <summary>Sets and drags the garment's vertical symmetry axis, and links selected pieces to mirrored copies.</summary>
+    Symmetry,
 }
 
 /// <summary>
@@ -42,7 +45,7 @@ public sealed class PatternEditor
     private enum Drag
     {
         None, Pieces, Point, Control, Bend, Shape, Uv, PointsMove, PointsRotate, PointsScale, Marquee, Ruler,
-        InsetWidth, Cut, SewBox,
+        InsetWidth, Cut, SewBox, SymmetryAxis,
         ReferenceMove, ReferenceScale, ReferenceRotate,
     }
 
@@ -309,6 +312,15 @@ public sealed class PatternEditor
         return a + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * d.Length();
     }
 
+    /// <summary>True when the pointer is on the active garment's vertical symmetry axis.</summary>
+    private bool SymmetryAxisHit(Vector2 world, float tolerance)
+    {
+        if (_uvMode || _workspace.ActiveGarment is not { } garment)
+            return false;
+        float axis = garment.SymmetryAxisX ?? 0;
+        return MathF.Abs(world.X - axis) <= tolerance;
+    }
+
     /// <summary>
     /// Double-click on a piece: switches to Transform Points with every point of the piece selected, so the whole
     /// shape can be moved, turned or scaled. Ctrl or Shift adds them to the points already selected.
@@ -344,6 +356,7 @@ public sealed class PatternEditor
             owner.PointAt(_dragIndex).Position = target;
         else
             owner.PointAt(_dragIndex).Curve = target;
+        _workspace.SyncSymmetry(new[] { owner.Id });
         _workspace.History.NotifyLiveChange();
     }
 
@@ -390,6 +403,7 @@ public sealed class PatternEditor
             PatternTool.Ruler => Lang.T("Drag to measure a distance; the ends catch on pattern points. Hold Shift to keep to 15° steps. Click to clear."),
             PatternTool.InsetBand => Lang.T("Click the edges to cut a band from, on one or more pieces. Drag inward from a chosen edge to set the width (Shift snaps). Enter applies, Esc cancels."),
             PatternTool.Cut => Lang.T("Drag a straight line across the pieces to cut them apart. Hold Shift to keep to 15° steps. Esc cancels."),
+            PatternTool.Symmetry => Lang.T("Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored."),
             _ => "",
         };
 
@@ -784,6 +798,7 @@ public sealed class PatternEditor
 
     private void ApplyPoints(Func<Vector2, Vector2> transform)
     {
+        var edited = new HashSet<string>();
         foreach (var start in _pointStarts)
         {
             if (Doc.FindPiece(start.PieceId) is not { } piece || start.Index >= piece.PointCount)
@@ -792,7 +807,9 @@ public sealed class PatternEditor
             point.Position = transform(start.World) - piece.Origin;
             if (start.MoveCurve && start.Curve is { } curve)
                 point.Curve = transform(curve) - piece.Origin;
+            edited.Add(piece.Id);
         }
+        _workspace.SyncSymmetry(edited);
         _workspace.History.NotifyLiveChange();
     }
 
@@ -897,6 +914,7 @@ public sealed class PatternEditor
             if (_pieceStarts.TryGetValue(piece.Id, out var start))
                 piece.Origin = start + offset;
         }
+        _workspace.SyncSymmetry(_pieceStarts.Keys.ToList());
         _workspace.History.NotifyLiveChange();
     }
 
@@ -1083,6 +1101,24 @@ public sealed class PatternEditor
                     Changed?.Invoke();
                     break;
                 }
+            case PatternTool.Symmetry:
+                if (HitPiece(world) is { } symmetryPiece)
+                {
+                    _workspace.SelectPiece(symmetryPiece.Id, additive);
+                    Measure();
+                    Changed?.Invoke();
+                    break;
+                }
+                if (SymmetryAxisHit(world, tolerance))
+                {
+                    _drag = Drag.SymmetryAxis;
+                    Changed?.Invoke();
+                    break;
+                }
+                _workspace.ClearSelection();
+                Measure();
+                Changed?.Invoke();
+                break;
             case PatternTool.Polygon:
                 {
                     if (_draft.Count >= 3 && Vector2.Distance(_draft[0], world) <= tolerance * 1.5f)
@@ -1136,6 +1172,7 @@ public sealed class PatternEditor
                 case Drag.ReferenceMove: _workspace.History.Begin(Lang.T("Move reference image")); break;
                 case Drag.ReferenceScale: _workspace.History.Begin(Lang.T("Scale reference image")); break;
                 case Drag.ReferenceRotate: _workspace.History.Begin(Lang.T("Rotate reference image")); break;
+                case Drag.SymmetryAxis: _workspace.History.Begin(Lang.T("Move symmetry axis")); break;
             }
         }
         _dragLast = world;
@@ -1161,6 +1198,7 @@ public sealed class PatternEditor
                     var a = Outline.EdgeStart(bent, _dragIndex);
                     var b = Outline.EdgeEnd(bent, _dragIndex);
                     bent.PointAt(_dragIndex).Curve = 2 * (world - bent.Origin) - (a + b) / 2;
+                    _workspace.SyncSymmetry(new[] { bent.Id });
                     _workspace.History.NotifyLiveChange();
                 }
                 return;
@@ -1234,6 +1272,14 @@ public sealed class PatternEditor
             case Drag.ReferenceRotate:
                 RotateReference(world);
                 return;
+            case Drag.SymmetryAxis:
+                if (_workspace.ActiveGarment is { } symmetryGarment)
+                {
+                    float axis = _constrain ? SnapToGrid(world).X : world.X;
+                    _workspace.SetSymmetryAxis(symmetryGarment.Id, axis, live: true);
+                    _workspace.History.NotifyLiveChange();
+                }
+                return;
         }
 
         if (_uvMode)
@@ -1305,6 +1351,7 @@ public sealed class PatternEditor
             case Drag.ReferenceMove:
             case Drag.ReferenceScale:
             case Drag.ReferenceRotate:
+            case Drag.SymmetryAxis:
                 if (_dragMoved)
                     _workspace.History.Commit();
                 break;
@@ -1904,6 +1951,20 @@ public sealed class PatternEditor
             max = new Vector2(120, 100);
         }
         sb.Append(inv, $",\"bounds\":[{min.X:0.###},{min.Y:0.###},{max.X:0.###},{max.Y:0.###}]");
+        if (!_uvMode && _workspace.ActiveGarment is { } symmetryGarment
+            && (symmetryGarment.SymmetryAxisX is not null || _tool == PatternTool.Symmetry))
+        {
+            float symmetryAxis = symmetryGarment.SymmetryAxisX ?? 0;
+            sb.Append(inv, $",\"symmetry\":{{\"axis\":{symmetryAxis:0.###},\"pairs\":[");
+            for (int i = 0; i < symmetryGarment.SymmetryLinks.Count; i++)
+            {
+                var link = symmetryGarment.SymmetryLinks[i];
+                if (i > 0)
+                    sb.Append(',');
+                sb.Append('[').Append(Q(link.SourceId)).Append(',').Append(Q(link.MirrorId)).Append(']');
+            }
+            sb.Append("]}");
+        }
         sb.Append(",\"hint\":").Append(Q(Hint));
         sb.Append('}');
         return sb.ToString();

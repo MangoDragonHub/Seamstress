@@ -36,6 +36,8 @@ public static class KeyBindings
         new("edit.duplicate", "Edit", "Duplicate", new[] { "Ctrl+D" }),
         new("edit.delete", "Edit", "Delete", new[] { "Delete", "Backspace" }),
         new("edit.mirror", "Edit", "Mirror Piece", Array.Empty<string>()),
+        new("edit.symmetryLink", "Edit", "Link Symmetry", Array.Empty<string>()),
+        new("edit.symmetryBreak", "Edit", "Break Symmetry Link", Array.Empty<string>()),
         new("edit.rotateLeft", "Edit", "Rotate 90° Left", Array.Empty<string>()),
         new("edit.rotateRight", "Edit", "Rotate 90° Right", Array.Empty<string>()),
         new("edit.straighten", "Edit", "Straighten Curved Edges", Array.Empty<string>()),
@@ -54,6 +56,7 @@ public static class KeyBindings
         new("tool.rectangle", "Tools", "Rectangle", new[] { "B" }),
         new("tool.ellipse", "Tools", "Ellipse", new[] { "O" }),
         new("tool.ruler", "Tools", "Ruler", new[] { "M" }),
+        new("tool.symmetry", "Tools", "Symmetry", new[] { "Y" }),
         new("tool.confirm", "Tools", "Finish (polygon)", new[] { "Return", "Enter" }),
         new("tool.cancel", "Tools", "Cancel", new[] { "Escape" }),
 

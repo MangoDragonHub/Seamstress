@@ -151,6 +151,15 @@ public sealed class Garment
     public List<Seam> Seams { get; set; } = new();
 
     /// <summary>
+    /// The vertical line the linked pieces of this garment are mirrored across, in pattern-space centimetres. Null until
+    /// a symmetry link is made.
+    /// </summary>
+    public float? SymmetryAxisX { get; set; }
+
+    /// <summary>Pairs of pieces that are kept as mirror images of each other while either one is edited.</summary>
+    public List<SymmetryLink> SymmetryLinks { get; set; } = new();
+
+    /// <summary>
     /// Ids of groups and pieces in the order the layers panel lists them among their siblings. Layers missing from it
     /// (new ones, or everything in files saved before layers could be reordered) follow the listed ones, groups first.
     /// </summary>
@@ -172,11 +181,17 @@ public sealed class Garment
         Groups = Groups.Select(g => g.Clone()).ToList(),
         Pieces = Pieces.Select(p => p.Clone()).ToList(),
         Seams = Seams.Select(s => s.Clone()).ToList(),
+        SymmetryAxisX = SymmetryAxisX,
+        SymmetryLinks = SymmetryLinks.Select(l => l.Clone()).ToList(),
         LayerOrder = new List<string>(LayerOrder),
     };
 
     public PatternPiece? FindPiece(string? id) => Pieces.FirstOrDefault(p => p.Id == id);
     public LayerGroup? FindGroup(string? id) => Groups.FirstOrDefault(g => g.Id == id);
+
+    /// <summary>The symmetry link whose either side is <paramref name="pieceId"/>, or null.</summary>
+    public SymmetryLink? FindSymmetryLink(string? pieceId)
+        => pieceId == null ? null : SymmetryLinks.FirstOrDefault(l => l.SourceId == pieceId || l.MirrorId == pieceId);
 
     public float EffectiveParticleDistance(PatternPiece piece)
         => Math.Clamp(piece.ParticleDistance ?? ParticleDistance, 0.3f, 20f);
@@ -484,6 +499,18 @@ public sealed class Seam
     public bool Reversed { get; set; }
 
     public Seam Clone() => new() { Id = Id, A = A.Clone(), B = B.Clone(), Reversed = Reversed };
+}
+
+/// <summary>
+/// Two pieces that are mirror images across their garment's <see cref="Garment.SymmetryAxisX"/>. Edits to either piece
+/// are mirrored to the other; the ids identify the piece that was mirrored when the link was made and its copy.
+/// </summary>
+public sealed class SymmetryLink
+{
+    public string SourceId { get; set; } = "";
+    public string MirrorId { get; set; } = "";
+
+    public SymmetryLink Clone() => new() { SourceId = SourceId, MirrorId = MirrorId };
 }
 
 public sealed class FabricPhysics

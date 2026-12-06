@@ -12,10 +12,10 @@ Marvelous Designer.
 - **2D pattern view** – draw pieces (polygon, rectangle, ellipse), move them, edit points, curve edges, and
   sew edges together with the Sew tool. Seams are colour-coded, with dots marking the ends that meet. **Cut**
   (**C**) draws a line across pieces and splits them into separate pieces, keeping curves, holes and fabric
-  settings. **Cut Hole** (right-click menu) cuts one selected piece in the shape of another lying on it, for
-  pocket openings and the like; the cut-out becomes a new piece, and the hole's edges can be sewn like any
-  other. A faint
-  front view of the avatar is drawn behind the pieces, so you can see where the garment will fall on the
+  settings. **Symmetry** (**Y**) links a piece with a mirrored copy across a draggable vertical axis, and keeps
+  point, curve and topology edits in step. **Cut Hole** (right-click menu) cuts one selected piece in the
+  shape of another lying on it, for pocket openings and the like; the cut-out becomes a new piece, and the
+  hole's edges can be sewn like any other. A faint front view of the avatar is drawn behind the pieces, so you can see where the garment will fall on the
   body; **View ▸ 2D: Show Avatar** hides it. **View ▸ References** places pictures behind the pieces and the
   body outline, for tracing a clothing reference or a pattern guide; drag, scale and rotate them in the view,
   or lock them in place and set their position, size and opacity in Properties.
@@ -219,6 +219,7 @@ the finished garment stays put and the new one drapes over it.
 | I | Inset Band | C | Cut pieces along a drawn line |
 | X | Rip cloth in 3D | G | Pinch cloth in 3D |
 | M | Ruler (2D and 3D) | 5 | Orthographic 3D view on / off |
+| Y | Symmetry (linked mirror) | | |
 | 1 / 3 / Ctrl+1 | 3D front / side / back | Ctrl+wheel or configured drag | Dolly zoom in 3D |
 | Right-click | Edit menu | | |
 

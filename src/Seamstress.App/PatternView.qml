@@ -288,6 +288,23 @@ Item {
                 }
             }
 
+            // The garment's symmetry axis: the dashed line linked pieces mirror across.
+            if (!root.uv && s.symmetry && (s.tool === "Symmetry" || s.symmetry.pairs.length > 0)) {
+                const x = Math.round(root.sx(s.symmetry.axis)) + 0.5
+                ctx.strokeStyle = root.accent
+                ctx.lineWidth = 1.5
+                ctx.setLineDash([8, 6])
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                ctx.setLineDash([])
+                ctx.fillStyle = root.accent
+                ctx.beginPath()
+                ctx.moveTo(x, 10); ctx.lineTo(x + 7, 18); ctx.lineTo(x, 26); ctx.lineTo(x - 7, 18)
+                ctx.closePath(); ctx.fill()
+                ctx.font = "bold 11px sans-serif"
+                ctx.textAlign = "center"
+                ctx.fillText(root.tr("Symmetry axis"), x, 42)
+            }
+
             // Reference images: on the grid but behind the avatar and the pattern.
             if (!root.uv && App.showReferences) {
                 for (const reference of s.references || []) {
@@ -746,6 +763,70 @@ Item {
                 spacing: 6
                 Button { text: root.tr("Cancel"); onClicked: { App.cancelTool(); root.forceActiveFocus() } }
                 Button { text: root.tr("Apply"); highlighted: true; enabled: !insetPanel.problem; onClicked: { App.applyInset(); root.forceActiveFocus() } }
+            }
+        }
+    }
+
+    // Symmetry: the vertical axis mirrored pieces share, and Link / Break for the selected pieces.
+    Pane {
+        id: symmetryPanel
+        readonly property var sym: root.scene.symmetry !== undefined ? root.scene.symmetry : ({ axis: 0, pairs: [] })
+        readonly property real unit: App.imperial ? 2.54 : 1
+        readonly property var selectedIds: root.scene.pieces.filter(p => p.selected).map(p => p.id)
+        readonly property bool anyLinked: selectedIds.some(id => sym.pairs.some(pair => pair[0] === id || pair[1] === id))
+        readonly property bool anyUnlinked: selectedIds.some(id => !sym.pairs.some(pair => pair[0] === id || pair[1] === id))
+        visible: !root.uv && root.scene.tool === "Symmetry"
+        anchors { right: parent.right; top: parent.top; margins: 8 }
+        padding: 10
+        width: 260
+        background: Rectangle {
+            color: palette.window
+            border.color: Qt.alpha(palette.windowText, 0.2)
+            radius: 6
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+        }
+        ColumnLayout {
+            width: symmetryPanel.availableWidth
+            spacing: 6
+            Label { text: root.tr("Symmetry"); font.bold: true }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: root.tr("Axis") }
+                NumberField {
+                    Layout.fillWidth: true
+                    implicitHeight: 26
+                    padding: 3
+                    live: true
+                    from: -1e6
+                    to: 1e6
+                    decimals: 2
+                    step: App.imperial ? 0.125 : 0.5
+                    value: symmetryPanel.sym.axis / symmetryPanel.unit
+                    onEdited: (v) => App.symmetryAxis = v * symmetryPanel.unit
+                }
+                Label { text: App.imperial ? "in" : "cm"; opacity: 0.6 }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: root.tr("Select a piece and link it to a mirrored copy, then edit either side with the other tools. Drag the dashed line to move the axis.")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 6
+                Button {
+                    text: root.tr("Break Link")
+                    enabled: symmetryPanel.anyLinked
+                    onClicked: { App.breakSymmetry(); root.forceActiveFocus() }
+                }
+                Button {
+                    text: root.tr("Link Selected")
+                    highlighted: true
+                    enabled: symmetryPanel.anyUnlinked
+                    onClicked: { App.linkSymmetry(); root.forceActiveFocus() }
+                }
             }
         }
     }

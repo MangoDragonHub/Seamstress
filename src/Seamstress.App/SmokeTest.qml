@@ -66,6 +66,17 @@ QtObject {
         drag(30, 95, 36, 95)
         check("edge curved", scene().pieces[2].controls.length === 1)
 
+        // Symmetry: link the piece to a mirrored copy, then break the link and remove the copy.
+        App.tool = "Symmetry"
+        App.selectIn3D(scene().pieces[2].id, false)
+        App.linkSymmetry()
+        check("symmetry link created", scene().pieces.length === 4 && scene().symmetry !== undefined && scene().symmetry.pairs.length === 1)
+        check("symmetry axis has a value", typeof scene().symmetry.axis === "number")
+        App.breakSymmetry()
+        check("symmetry link broken", scene().symmetry.pairs.length === 0)
+        App.deleteSelection()
+        check("mirror removed", scene().pieces.length === 3)
+
         // Properties.
         App.tool = "Select"
         App.pointerDown(-5, 30, 1, false); App.pointerUp(-5, 30)
