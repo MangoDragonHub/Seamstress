@@ -168,6 +168,7 @@ ApplicationWindow {
         "edit.mirror": () => App.mirror(),
         "edit.symmetryLink": () => App.linkSymmetry(),
         "edit.symmetryBreak": () => App.breakSymmetry(),
+        "edit.mirrorNewPieces": () => App.mirrorNewPieces = !App.mirrorNewPieces,
         "edit.rotateLeft": () => App.rotate(90),
         "edit.rotateRight": () => App.rotate(-90),
         "edit.straighten": () => App.straightenEdges(),
@@ -473,6 +474,12 @@ ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
                     ToolTip.text: tip + window.keyHint(command)
+                    Rectangle {
+                        visible: tool === "Symmetry" && App.mirrorNewPieces
+                        width: 7; height: 7; radius: 3.5
+                        color: palette.highlight
+                        anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
+                    }
                 }
                 // A short, faint line between the buttons of one group, and a taller, brighter one with more room
                 // around it between groups.

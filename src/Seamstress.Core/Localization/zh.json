@@ -716,5 +716,9 @@
   "Symmetry axis": "对称轴",
   "Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored.": "单击纸样将其选中，然后点击“链接选中”创建镜像链接副本。拖动虚线轴可移动镜像线。使用其他工具进行的编辑也会保持镜像。",
   "Link selected pieces to mirrored copies and choose the vertical axis they mirror across": "将选中的纸样链接到镜像副本，并选择它们镜像所依据的垂直轴",
-  "{0} mirror": "{0} 镜像"
+  "{0} mirror": "{0} 镜像",
+  "Mirror new pieces": "镜像新纸样",
+  "Mirror New Pieces": "镜像新纸样",
+  "New pieces will be mirrored across the garment's symmetry axis.": "新纸样将沿服装对称轴镜像。",
+  "New pieces will no longer be mirrored.": "新纸样将不再镜像。"
 }

@@ -304,13 +304,29 @@ panel. Each garment has one vertical axis in the pattern.
 
 ![A bodice half and its linked mirrored copy either side of the dashed symmetry axis, with the Symmetry panel](images/symmetry.png)
 
+Tick **Mirror new pieces** in the panel to keep mirroring on while you draw. Every new **Rectangle**,
+**Ellipse** or **Polygon** then gets a linked mirrored copy as soon as you finish it, and a dashed mirrored
+preview follows the outline while you drag or place corners. The setting stays on when you switch tools; the
+Symmetry toolbar button shows a small dot to remind you, and **Edit ▸ Mirror New Pieces** toggles it too.
+
 While the pair is linked, editing either side also updates the other: dragging points, bending or
 straightening edges, adding or removing points, and moving whole pieces. Each change is a single undo step.
 **Break Link** stops the pair syncing and leaves both pieces as they are; **Edit ▸ Link Symmetry** and
 **Edit ▸ Break Symmetry Link** do the same for the current selection. Cut, Inset Band, Cut Hole, Rip, Mirror
 Piece and Rotate break a link automatically because the piece's topology or orientation changes.
 
-The linked copy is not sewn automatically: use the **Sew** tool on the mirrored edges you need.
+In 3D the pair is arranged symmetrically about the avatar's centre plane (world X = 0). Moving, rotating or
+scaling either side with the 3D handles moves its counterpart too, and so do the position, rotation and wrap
+fields in Properties. Linking an already-draped piece gives the copy a mirrored drape, and 3D moves carry both
+drapes with the pair. Changing the outline, scaling, or typing a new position, rotation or wrap value discards
+both simulated shapes because they no longer match the cloth; moving or rotating with the 3D handles keeps the
+drapes.
+
+![A linked sleeve pair arranged on opposite arms about the avatar centre plane](images/symmetry-3d.png)
+
+The linked copy is not sewn automatically: use the **Sew** tool on the mirrored edges you need. Both pieces
+take part in the simulation independently, so sew the mirrored edges and any centre seam before simulating;
+their final drapes can differ slightly because they are solved separately.
 
 ### Moving and rotating several points
 

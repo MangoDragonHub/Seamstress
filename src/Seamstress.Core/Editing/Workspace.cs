@@ -712,7 +712,8 @@ public sealed class Workspace
     }
 
     /// <summary>Creates a piece from an outline given in pattern space (cm) and adds it to the active garment.</summary>
-    public PatternPiece? AddPiece(IReadOnlyList<Vector2> outline, string baseName)
+    /// <param name="mirror">Whether the new piece gets a linked mirrored copy as well.</param>
+    public PatternPiece? AddPiece(IReadOnlyList<Vector2> outline, string baseName, bool mirror = false)
     {
         if (outline.Count < 3 || MathF.Abs(Outline.SignedArea(outline)) < 1f)
             return null;
@@ -744,6 +745,12 @@ public sealed class Workspace
             // New pieces start in front of the avatar at chest height.
             piece.Placement = new Placement { Position = new Vector3(0, 1.10f, 0.30f + 0.02f * garment.Pieces.Count) };
             garment.Pieces.Add(piece);
+            if (mirror)
+            {
+                float axis = garment.SymmetryAxisX ?? 0;
+                garment.SymmetryAxisX = axis;
+                AddMirroredCopy(doc, garment, piece, axis);
+            }
         });
         if (piece != null)
             SelectPiece(piece.Id);
@@ -2100,19 +2107,18 @@ public sealed class Workspace
             {
                 if (target.FindPiece(source.Id) is not { } original || target.FindSymmetryLink(original.Id) != null)
                     continue;
-                var mirror = original.Clone();
-                mirror.Id = Document.NewId();
-                mirror.Name = doc.UniqueName(Lang.F("{0} mirror", original.Name));
-                mirror.ClearDrape();
-                mirror.ClearPins();
-                MirrorPieceGeometry(original, mirror, axis);
-                int at = target.Pieces.IndexOf(original);
-                target.Pieces.Insert(at < 0 ? target.Pieces.Count : at + 1, mirror);
-                int listed = target.LayerOrder.IndexOf(original.Id);
-                if (listed >= 0)
-                    target.LayerOrder.Insert(listed + 1, mirror.Id);
-                target.SymmetryLinks.Add(new SymmetryLink { SourceId = original.Id, MirrorId = mirror.Id });
-                created.Add(mirror);
+                created.Add(AddMirroredCopy(doc, target, original, axis));
+            }
+            if (created.Count > 0)
+            {
+                var mesh = Mesher.Build(target);
+                foreach (var mirror in created)
+                {
+                    if (target.FindSymmetryLink(mirror.Id) is not { } link
+                        || target.FindPiece(link.SourceId) is not { } original)
+                        continue;
+                    MirrorDrape(mesh, original, mirror, axis);
+                }
             }
         });
         if (created.Count > 0)
@@ -2172,6 +2178,16 @@ public sealed class Workspace
             if (source != null && mirror != null)
                 MirrorPieceGeometry(source, mirror, axisX);
         }
+        if (garment.SymmetryLinks.Count == 0)
+            return;
+        var mesh = Mesher.Build(garment);
+        foreach (var link in garment.SymmetryLinks)
+        {
+            var source = garment.FindPiece(link.SourceId);
+            var mirror = garment.FindPiece(link.MirrorId);
+            if (source != null && mirror != null)
+                MirrorDrape(mesh, source, mirror, axisX);
+        }
     }
 
     /// <summary>
@@ -2201,6 +2217,41 @@ public sealed class Workspace
                     MirrorPieceGeometry(mirror, source, axis);
                 else
                     MirrorPieceGeometry(source, mirror, axis);
+                source.ClearDrape();
+                mirror.ClearDrape();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps linked pieces mirrored when only their 2D layout moves. The outlines are unchanged, so no drape is
+    /// discarded; only the counterpart's origin is moved.
+    /// </summary>
+    public void SyncSymmetryLayout(IReadOnlyCollection<string> editedPieceIds)
+    {
+        if (editedPieceIds.Count == 0)
+            return;
+        var edited = editedPieceIds as HashSet<string> ?? new HashSet<string>(editedPieceIds);
+        foreach (var garment in Document.Garments)
+        {
+            if (garment.SymmetryAxisX is not { } axis)
+                continue;
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceEdited = edited.Contains(link.SourceId);
+                bool mirrorEdited = edited.Contains(link.MirrorId);
+                if (!sourceEdited && !mirrorEdited)
+                    continue;
+                var source = garment.FindPiece(link.SourceId);
+                var mirror = garment.FindPiece(link.MirrorId);
+                if (source == null || mirror == null)
+                    continue;
+                var (authority, partner) = mirrorEdited && !sourceEdited ? (mirror, source) : (source, mirror);
+                float maxX = float.MinValue;
+                foreach (var point in authority.AllPoints())
+                    maxX = MathF.Max(maxX, point.Position.X);
+                if (float.IsFinite(maxX))
+                    partner.Origin = new Vector2(2 * axis - authority.Origin.X - maxX, authority.Origin.Y);
             }
         }
     }
@@ -2229,6 +2280,132 @@ public sealed class Workspace
         mirror.Holes = source.Holes.Select(hole => MirrorLoop(hole, maxX)).ToList();
         mirror.Origin = new Vector2(2 * axisX - source.Origin.X - maxX, source.Origin.Y);
         mirror.ClearDrape();
+    }
+
+    /// <summary>
+    /// Adds a mirrored copy of <paramref name="source"/> to the garment and links the pair. The copy is reflected in
+    /// 2D across the garment's symmetry axis and in 3D across the avatar centre plane.
+    /// </summary>
+    private static PatternPiece AddMirroredCopy(Document doc, Garment garment, PatternPiece source, float axisX)
+    {
+        var mirror = source.Clone();
+        mirror.Id = Document.NewId();
+        mirror.Name = doc.UniqueName(Lang.F("{0} mirror", source.Name));
+        mirror.ClearDrape();
+        mirror.ClearPins();
+        MirrorPieceGeometry(source, mirror, axisX);
+        MirrorPlacement(source, mirror);
+        int at = garment.Pieces.IndexOf(source);
+        garment.Pieces.Insert(at < 0 ? garment.Pieces.Count : at + 1, mirror);
+        int listed = garment.LayerOrder.IndexOf(source.Id);
+        if (listed >= 0)
+            garment.LayerOrder.Insert(listed + 1, mirror.Id);
+        garment.SymmetryLinks.Add(new SymmetryLink { SourceId = source.Id, MirrorId = mirror.Id });
+        return mirror;
+    }
+
+    /// <summary>Reflects a piece's 3D arrangement across the avatar centre plane, world X = 0.</summary>
+    private static void MirrorPlacement(PatternPiece source, PatternPiece mirror)
+    {
+        var placement = source.Placement;
+        var flip = Matrix4x4.CreateScale(-1, 1, 1);
+        var rotation = flip * EulerMatrix(placement.Rotation) * flip;
+        mirror.Placement = new Placement
+        {
+            Position = new Vector3(-placement.Position.X, placement.Position.Y, placement.Position.Z),
+            Rotation = ToEuler(rotation),
+            Curvature = placement.Curvature,
+        };
+    }
+
+    /// <summary>True when a piece's stored drape belongs to the current mesh of that piece.</summary>
+    private static bool HasValidDrape(PatternPiece piece, PieceMesh? mesh)
+        => piece.Drape is { } drape && mesh != null && piece.DrapeKey == mesh.Key && drape.Length == mesh.VertexCount * 3;
+
+    /// <summary>
+    /// Rewrites the mirror's drape from the source's simulated surface. Each mirror vertex is reflected into the
+    /// source's pattern space, sampled there, and its 3D position is reflected across the avatar centre plane.
+    /// </summary>
+    private static void MirrorDrape(GarmentMesh mesh, PatternPiece source, PatternPiece mirror, float axisX)
+    {
+        var sourceMesh = mesh.Find(source.Id);
+        var mirrorMesh = mesh.Find(mirror.Id);
+        if (sourceMesh == null || mirrorMesh == null || !HasValidDrape(source, sourceMesh))
+        {
+            mirror.ClearDrape();
+            return;
+        }
+        var positions = Mesher.CurrentPositions(source, sourceMesh);
+        var normals = Mesher.ComputeNormals(positions, sourceMesh.Triangles);
+        var sampler = new SurfaceSampler(sourceMesh, positions, normals);
+        var drape = new float[mirrorMesh.VertexCount * 3];
+        for (int i = 0; i < mirrorMesh.VertexCount; i++)
+        {
+            var local = mirrorMesh.Points[i];
+            var pattern = new Vector2(2 * axisX - (mirror.Origin.X + local.X), mirror.Origin.Y + local.Y);
+            var (position, _) = sampler.At(pattern - source.Origin);
+            drape[3 * i] = -position.X;
+            drape[3 * i + 1] = position.Y;
+            drape[3 * i + 2] = position.Z;
+        }
+        mirror.Drape = drape;
+        mirror.DrapeKey = mirrorMesh.Key;
+    }
+
+    private static void MirrorDrape(Garment garment, PatternPiece source, PatternPiece mirror, float axisX)
+        => MirrorDrape(Mesher.Build(garment), source, mirror, axisX);
+
+    /// <summary>
+    /// Applies the mirrored version of a 3D move/rotate to a linked partner's drape. The reflection turns the pivot,
+    /// translation and rotation into their counterparts across world X = 0.
+    /// </summary>
+    private static float[]? TransformMirroredDrape(float[]? startDrape, Vector3 pivot, Quaternion rotation, Vector3 translation)
+    {
+        if (startDrape == null)
+            return null;
+        var flip = Matrix4x4.CreateScale(-1, 1, 1);
+        var turn = Matrix4x4.CreateFromQuaternion(rotation);
+        var mirroredTurn = flip * turn * flip;
+        var mirroredPivot = new Vector3(-pivot.X, pivot.Y, pivot.Z);
+        var mirroredTranslation = new Vector3(-translation.X, translation.Y, translation.Z);
+        var moved = new float[startDrape.Length];
+        for (int i = 0; i + 2 < moved.Length; i += 3)
+        {
+            var p = new Vector3(startDrape[i], startDrape[i + 1], startDrape[i + 2]);
+            p = mirroredPivot + Vector3.Transform(p - mirroredPivot, mirroredTurn) + mirroredTranslation;
+            moved[i] = p.X;
+            moved[i + 1] = p.Y;
+            moved[i + 2] = p.Z;
+        }
+        return moved;
+    }
+
+    /// <summary>
+    /// Keeps the 3D arrangement of linked pieces mirrored. When both sides of a link are edited the source wins.
+    /// </summary>
+    private static void SyncSymmetryPlacement(Document doc, IReadOnlyCollection<string> editedPieceIds, bool clearDrape)
+    {
+        if (editedPieceIds.Count == 0)
+            return;
+        var edited = editedPieceIds as HashSet<string> ?? new HashSet<string>(editedPieceIds);
+        foreach (var garment in doc.Garments)
+        {
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceEdited = edited.Contains(link.SourceId);
+                bool mirrorEdited = edited.Contains(link.MirrorId);
+                if (!sourceEdited && !mirrorEdited)
+                    continue;
+                var source = garment.FindPiece(link.SourceId);
+                var mirror = garment.FindPiece(link.MirrorId);
+                if (source == null || mirror == null)
+                    continue;
+                var (authority, partner) = mirrorEdited && !sourceEdited ? (mirror, source) : (source, mirror);
+                MirrorPlacement(authority, partner);
+                if (clearDrape)
+                    partner.ClearDrape();
+            }
+        }
     }
 
     /// <summary>The point of the piece's mirrored copy that corresponds to <paramref name="index"/>.</summary>
@@ -2354,10 +2531,12 @@ public sealed class Workspace
                 }
             }
             InsertPointOnPiece(garment, piece, edge, localPosition);
+            piece.ClearDrape();
             if (partner != null)
             {
                 InsertPointOnPiece(garment, partner, partnerEdge, partnerLocal);
                 MirrorPieceGeometry(piece, partner, garment.SymmetryAxisX!.Value);
+                partner.ClearDrape();
             }
         });
         SelectPoint(pieceId, edge + 1);
@@ -2501,6 +2680,8 @@ public sealed class Workspace
                 removals.AddRange(mine.OrderByDescending(i => i).Take(Math.Max(0, loop.Count - 3)).Select(i => (i, 1, -1)));
             holeIndex++;
         }
+        if (removals.Count > 0)
+            piece.ClearDrape();
         foreach (var (start, count, hole) in removals.OrderByDescending(r => r.Start))
         {
             if (hole >= 0)
@@ -2535,6 +2716,7 @@ public sealed class Workspace
             if (garment == null || piece == null || edge < 0 || edge >= piece.EdgeCount)
                 return;
             piece.PointAt(edge).Curve = null;
+            piece.ClearDrape();
             if (garment.SymmetryAxisX != null && garment.FindSymmetryLink(pieceId) is { } link)
             {
                 var partner = garment.FindPiece(link.SourceId == pieceId ? link.MirrorId : link.SourceId);
@@ -2543,6 +2725,7 @@ public sealed class Workspace
                     int mirrored = MirroredEdgeIndex(piece, edge);
                     if (mirrored >= 0 && mirrored < partner.EdgeCount)
                         partner.PointAt(mirrored).Curve = null;
+                    partner.ClearDrape();
                 }
             }
         });
@@ -2624,10 +2807,13 @@ public sealed class Workspace
         var ids = SelectedPieces.ToHashSet();
         if (ids.Count == 0 || float.IsNaN(value) || float.IsInfinity(value))
             return;
+        bool placementChanged = key is "posX" or "posY" or "posZ" or "rotX" or "rotY" or "rotZ" or "curvature";
         History.Execute(Describe(key), doc =>
         {
             foreach (var piece in doc.AllPieces().Where(p => ids.Contains(p.Id)))
                 ApplyPieceValue(piece, key, value);
+            if (placementChanged)
+                SyncSymmetryPlacement(doc, ids, clearDrape: true);
         }, "piece:" + key + ":" + string.Join(",", ids.OrderBy(i => i)));
     }
 
@@ -2849,6 +3035,19 @@ public sealed class Workspace
         var ids = wholeGarment
             ? (ActiveGarment?.Pieces.Select(p => p.Id).ToHashSet() ?? new HashSet<string>())
             : SelectedPieces.ToHashSet();
+        if (!wholeGarment)
+        {
+            foreach (var garment in Document.Garments)
+            {
+                foreach (var link in garment.SymmetryLinks)
+                {
+                    if (ids.Contains(link.SourceId))
+                        ids.Add(link.MirrorId);
+                    else if (ids.Contains(link.MirrorId))
+                        ids.Add(link.SourceId);
+                }
+            }
+        }
         if (!Document.AllPieces().Any(p => ids.Contains(p.Id) && p.Drape != null))
             return;
         History.Execute(Lang.T("Reset arrangement"), doc =>
@@ -2862,6 +3061,7 @@ public sealed class Workspace
 
     private sealed record PlacementStart(Vector3 Position, Vector3 Rotation, float[]? Drape, Vector2 Centre, (Vector2 Position, Vector2? Curve)[] Points);
     private Dictionary<string, PlacementStart>? _placementStart;
+    private Dictionary<string, float[]?>? _linkedPlacementStart;
     private Vector3 _placementPivot;
     private bool _colliderEditing;
     private Vector3 _colliderStartPosition;
@@ -2922,6 +3122,31 @@ public sealed class Workspace
             return new PlacementStart(p.Placement.Position, p.Placement.Rotation, p.Drape, (min + max) / 2,
                 p.AllPoints().Select(point => (point.Position, point.Curve)).ToArray());
         });
+        _linkedPlacementStart = new Dictionary<string, float[]?>();
+        foreach (var garment in Document.Garments)
+        {
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceSelected = _placementStart.ContainsKey(link.SourceId);
+                bool mirrorSelected = _placementStart.ContainsKey(link.MirrorId);
+                if (!sourceSelected && !mirrorSelected)
+                    continue;
+                var (authorityId, partnerId) = mirrorSelected && !sourceSelected
+                    ? (link.MirrorId, link.SourceId)
+                    : (link.SourceId, link.MirrorId);
+                if (_linkedPlacementStart.ContainsKey(partnerId))
+                    continue;
+                var authority = garment.FindPiece(authorityId);
+                var partner = garment.FindPiece(partnerId);
+                if (authority == null || partner == null)
+                    continue;
+                if (authority.Drape == null)
+                    partner.ClearDrape();
+                else if (partner.Drape == null)
+                    MirrorDrape(garment, authority, partner, garment.SymmetryAxisX ?? 0);
+                _linkedPlacementStart[partnerId] = partner.Drape;
+            }
+        }
         return true;
     }
 
@@ -2982,7 +3207,42 @@ public sealed class Workspace
                 piece.Drape = moved;
             }
         }
+        ApplyLinkedPlacement(translation, rotation);
         History.NotifyLiveChange();
+    }
+
+    /// <summary>
+    /// Moves each linked partner's arrangement and drape so it stays the mirror of the side being dragged in 3D.
+    /// </summary>
+    private void ApplyLinkedPlacement(Vector3 translation, Quaternion rotation)
+    {
+        if (_placementStart == null || _linkedPlacementStart == null)
+            return;
+        foreach (var garment in Document.Garments)
+        {
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceSelected = _placementStart.ContainsKey(link.SourceId);
+                bool mirrorSelected = _placementStart.ContainsKey(link.MirrorId);
+                if (!sourceSelected && !mirrorSelected)
+                    continue;
+                var (authorityId, partnerId) = mirrorSelected && !sourceSelected
+                    ? (link.MirrorId, link.SourceId)
+                    : (link.SourceId, link.MirrorId);
+                var authority = garment.FindPiece(authorityId);
+                var partner = garment.FindPiece(partnerId);
+                if (authority == null || partner == null)
+                    continue;
+                MirrorPlacement(authority, partner);
+                if (authority.Drape == null)
+                {
+                    partner.ClearDrape();
+                    continue;
+                }
+                if (_linkedPlacementStart.TryGetValue(partnerId, out var startDrape) && startDrape != null)
+                    partner.Drape = TransformMirroredDrape(startDrape, _placementPivot, rotation, translation);
+            }
+        }
     }
 
     /// <summary>
@@ -3055,7 +3315,38 @@ public sealed class Workspace
             piece.Placement.Position = _placementPivot + (start.Position - _placementPivot) * spread;
             piece.ClearDrape();
         }
+        var edited = _placementStart.Keys.ToHashSet();
+        SyncSymmetry(edited);
+        SyncSymmetryPlacement(Document, edited, clearDrape: true);
         History.NotifyLiveChange();
+    }
+
+    /// <summary>Gives any linked partner without a simulated shape the authoritative side's mirrored drape.</summary>
+    private void FinishLinkedPlacement()
+    {
+        if (_placementStart == null)
+            return;
+        foreach (var garment in Document.Garments)
+        {
+            foreach (var link in garment.SymmetryLinks)
+            {
+                bool sourceSelected = _placementStart.ContainsKey(link.SourceId);
+                bool mirrorSelected = _placementStart.ContainsKey(link.MirrorId);
+                if (!sourceSelected && !mirrorSelected)
+                    continue;
+                var (authorityId, partnerId) = mirrorSelected && !sourceSelected
+                    ? (link.MirrorId, link.SourceId)
+                    : (link.SourceId, link.MirrorId);
+                var authority = garment.FindPiece(authorityId);
+                var partner = garment.FindPiece(partnerId);
+                if (authority == null || partner == null)
+                    continue;
+                if (authority.Drape == null)
+                    partner.ClearDrape();
+                else if (partner.Drape == null)
+                    MirrorDrape(garment, authority, partner, garment.SymmetryAxisX ?? 0);
+            }
+        }
     }
 
     public void EndPlacementEdit()
@@ -3071,7 +3362,10 @@ public sealed class Workspace
         }
         if (_placementStart == null)
             return;
+        if (_placementMoved)
+            FinishLinkedPlacement();
         _placementStart = null;
+        _linkedPlacementStart = null;
         if (_placementMoved)
             History.Commit();
         else

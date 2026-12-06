@@ -38,6 +38,7 @@ public static class KeyBindings
         new("edit.mirror", "Edit", "Mirror Piece", Array.Empty<string>()),
         new("edit.symmetryLink", "Edit", "Link Symmetry", Array.Empty<string>()),
         new("edit.symmetryBreak", "Edit", "Break Symmetry Link", Array.Empty<string>()),
+        new("edit.mirrorNewPieces", "Edit", "Mirror New Pieces", Array.Empty<string>()),
         new("edit.rotateLeft", "Edit", "Rotate 90° Left", Array.Empty<string>()),
         new("edit.rotateRight", "Edit", "Rotate 90° Right", Array.Empty<string>()),
         new("edit.straighten", "Edit", "Straighten Curved Edges", Array.Empty<string>()),

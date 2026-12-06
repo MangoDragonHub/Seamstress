@@ -77,6 +77,15 @@ QtObject {
         App.deleteSelection()
         check("mirror removed", scene().pieces.length === 3)
 
+        // Mirror-new-pieces drawing: the rectangle and its copy are created and undone together.
+        App.mirrorNewPieces = true
+        App.tool = "Rectangle"
+        drag(120, 20, 150, 50)
+        check("mirror drawing creates a linked pair", scene().pieces.length === 5 && scene().symmetry.pairs.length === 1)
+        App.undo()
+        check("mirror drawing undoes both pieces", scene().pieces.length === 3)
+        App.mirrorNewPieces = false
+
         // Properties.
         App.tool = "Select"
         App.pointerDown(-5, 30, 1, false); App.pointerUp(-5, 30)

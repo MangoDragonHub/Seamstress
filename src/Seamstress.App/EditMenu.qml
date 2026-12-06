@@ -15,6 +15,7 @@ Menu {
     KeyMenuItem { text: tr("Mirror Piece"); command: "edit.mirror"; onTriggered: App.mirror() }
     KeyMenuItem { text: tr("Link Symmetry"); command: "edit.symmetryLink"; onTriggered: App.linkSymmetry() }
     KeyMenuItem { text: tr("Break Symmetry Link"); command: "edit.symmetryBreak"; onTriggered: App.breakSymmetry() }
+    KeyMenuItem { text: tr("Mirror New Pieces"); command: "edit.mirrorNewPieces"; checkable: true; checked: App.mirrorNewPieces; onTriggered: App.mirrorNewPieces = checked }
     KeyMenuItem { text: tr("Rotate 90° Left"); command: "edit.rotateLeft"; onTriggered: App.rotate(90) }
     KeyMenuItem { text: tr("Rotate 90° Right"); command: "edit.rotateRight"; onTriggered: App.rotate(-90) }
     KeyMenuItem { text: tr("Straighten Curved Edges"); command: "edit.straighten"; onTriggered: App.straightenEdges() }

@@ -59,6 +59,7 @@ public partial class AppController : INotifyPropertyChanged
         _editor = new PatternEditor(_workspace);
         // Bands start a round width in the units shown: 3 cm or 1¼ in.
         _editor.InsetWidth = Imperial ? 3.175f : PatternEditor.DefaultInsetWidth;
+        _editor.MirrorNewPieces = _settings.MirrorNewPieces;
         _simulation = new SimulationController(_workspace, () => _avatar);
         _simulation.SetPinchSymmetry(PinchMirrorAxes);
         // The OpenGL compute solver handles the no-self-collision case by default and leaves cloth-to-cloth contact
@@ -361,6 +362,24 @@ public partial class AppController : INotifyPropertyChanged
                 return;
             _editor.ShowReferences = value;
             Notify();
+        }
+    }
+
+    /// <summary>Whether pieces drawn with the shape tools are created with a linked mirrored copy.</summary>
+    public bool MirrorNewPieces
+    {
+        get => _editor.MirrorNewPieces;
+        set
+        {
+            if (_editor.MirrorNewPieces == value)
+                return;
+            _editor.MirrorNewPieces = value;
+            _settings.MirrorNewPieces = value;
+            TrySaveSettings();
+            Notify();
+            StatusText = value
+                ? Lang.T("New pieces will be mirrored across the garment's symmetry axis.")
+                : Lang.T("New pieces will no longer be mirrored.");
         }
     }
 

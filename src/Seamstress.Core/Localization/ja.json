@@ -716,5 +716,9 @@
   "Symmetry axis": "対称軸",
   "Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored.": "ピースをクリックして選択し、［選択をリンク］でミラーコピーを作成します。破線の軸をドラッグすると対称線を移動できます。他のツールでの編集もミラーされます。",
   "Link selected pieces to mirrored copies and choose the vertical axis they mirror across": "選択したピースをミラーコピーにリンクし、対称にする垂直軸を選びます",
-  "{0} mirror": "{0} のミラー"
+  "{0} mirror": "{0} のミラー",
+  "Mirror new pieces": "新しいピースをミラー",
+  "Mirror New Pieces": "新しいピースをミラー",
+  "New pieces will be mirrored across the garment's symmetry axis.": "新しいピースは衣類の対称軸を基準にミラーされます。",
+  "New pieces will no longer be mirrored.": "新しいピースはミラーされなくなります。"
 }

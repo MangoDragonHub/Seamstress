@@ -57,6 +57,9 @@ public sealed class AppSettings
     /// <summary>Whether Pinch also pulls mirrored patches of cloth.</summary>
     public bool PinchSymmetry { get; set; }
 
+    /// <summary>Whether new pattern pieces drawn with the shape tools get a linked mirrored copy.</summary>
+    public bool MirrorNewPieces { get; set; }
+
     /// <summary>The axes mirrored while <see cref="PinchSymmetry"/> is on. X is left/right, Y up/down, Z front/back.</summary>
     public bool PinchSymmetryX { get; set; } = true;
 

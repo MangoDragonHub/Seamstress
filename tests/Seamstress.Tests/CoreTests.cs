@@ -919,6 +919,22 @@ public class DocumentTests
     }
 
     [Fact]
+    public void SettingsKeepMirrorNewPieces()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-mirror-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Assert.False(new AppSettings().MirrorNewPieces);
+            new AppSettings { MirrorNewPieces = true }.Save(path);
+            Assert.True(AppSettings.Load(path).MirrorNewPieces);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void CollisionFormsSurviveSaveAndLoad()
     {
         string path = Path.Combine(Path.GetTempPath(), "seamstress-collider-" + Guid.NewGuid().ToString("N") + ".garment.json");

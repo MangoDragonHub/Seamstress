@@ -289,7 +289,7 @@ Item {
             }
 
             // The garment's symmetry axis: the dashed line linked pieces mirror across.
-            if (!root.uv && s.symmetry && (s.tool === "Symmetry" || s.symmetry.pairs.length > 0)) {
+            if (!root.uv && s.symmetry && (s.tool === "Symmetry" || s.symmetry.mirrorNewPieces || s.symmetry.pairs.length > 0)) {
                 const x = Math.round(root.sx(s.symmetry.axis)) + 0.5
                 ctx.strokeStyle = root.accent
                 ctx.lineWidth = 1.5
@@ -454,6 +454,12 @@ Item {
                 ctx.fillStyle = root.accent
                 for (let i = 0; i < s.draft.length; i += 2)
                     ctx.fillRect(root.sx(s.draft[i]) - 3, root.sy(s.draft[i + 1]) - 3, 6, 6)
+            }
+            if (s.draftMirror) {
+                ctx.strokeStyle = withAlpha(root.accent, 0.65); ctx.lineWidth = 1.5
+                ctx.setLineDash([5, 4])
+                trace(ctx, s.draftMirror, s.draftClosed); ctx.stroke()
+                ctx.setLineDash([])
             }
             if (s.marquee) {
                 const x = root.sx(s.marquee[0]), y = root.sy(s.marquee[1])
@@ -806,6 +812,12 @@ Item {
                     onEdited: (v) => App.symmetryAxis = v * symmetryPanel.unit
                 }
                 Label { text: App.imperial ? "in" : "cm"; opacity: 0.6 }
+            }
+            CheckBox {
+                Layout.fillWidth: true
+                text: root.tr("Mirror new pieces")
+                checked: App.mirrorNewPieces
+                onToggled: App.mirrorNewPieces = checked
             }
             Label {
                 Layout.fillWidth: true

@@ -716,5 +716,9 @@
   "Symmetry axis": "Eje de simetría",
   "Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored.": "Haz clic en una pieza para seleccionarla y pulsa Vincular selección para crear una copia reflejada vinculada. Arrastra el eje discontinuo para mover la línea de simetría. Los cambios hechos con las demás herramientas se reflejan automáticamente.",
   "Link selected pieces to mirrored copies and choose the vertical axis they mirror across": "Vincula las piezas seleccionadas a copias reflejadas y elige el eje vertical de simetría",
-  "{0} mirror": "{0} (reflejada)"
+  "{0} mirror": "{0} (reflejada)",
+  "Mirror new pieces": "Reflejar piezas nuevas",
+  "Mirror New Pieces": "Reflejar piezas nuevas",
+  "New pieces will be mirrored across the garment's symmetry axis.": "Las piezas nuevas se reflejarán respecto al eje de simetría de la prenda.",
+  "New pieces will no longer be mirrored.": "Las piezas nuevas ya no se reflejarán."
 }

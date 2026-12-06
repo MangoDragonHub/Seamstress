@@ -103,6 +103,7 @@ public sealed class PatternEditor
     private string _referenceId = "";
     private ReferenceStart _referenceStart;
     private bool _showReferences = true;
+    private bool _mirrorNewPieces;
 
     /// <summary>Raised when something only the 2D view shows (hover, draft shape, tool) changed.</summary>
     public event Action? Changed;
@@ -151,6 +152,19 @@ public sealed class PatternEditor
             if (_showReferences == value)
                 return;
             _showReferences = value;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Whether new pieces drawn with the shape tools get a linked mirrored copy.</summary>
+    public bool MirrorNewPieces
+    {
+        get => _mirrorNewPieces;
+        set
+        {
+            if (_mirrorNewPieces == value)
+                return;
+            _mirrorNewPieces = value;
             Changed?.Invoke();
         }
     }
@@ -914,7 +928,7 @@ public sealed class PatternEditor
             if (_pieceStarts.TryGetValue(piece.Id, out var start))
                 piece.Origin = start + offset;
         }
-        _workspace.SyncSymmetry(_pieceStarts.Keys.ToList());
+        _workspace.SyncSymmetryLayout(_pieceStarts.Keys.ToList());
         _workspace.History.NotifyLiveChange();
     }
 
@@ -1431,7 +1445,7 @@ public sealed class PatternEditor
                     var outline = _draft.ToList();
                     _draft.Clear();
                     if (_dragMoved && outline.Count >= 3)
-                        _workspace.AddPiece(outline, _tool == PatternTool.Rectangle ? Lang.N("Rectangle") : Lang.N("Ellipse"));
+                        _workspace.AddPiece(outline, _tool == PatternTool.Rectangle ? Lang.N("Rectangle") : Lang.N("Ellipse"), _mirrorNewPieces);
                     Changed?.Invoke();
                     break;
                 }
@@ -1469,7 +1483,7 @@ public sealed class PatternEditor
         _draft.Clear();
         _draftCursor = null;
         if (outline.Count >= 3)
-            _workspace.AddPiece(outline, Lang.N("Piece"));
+            _workspace.AddPiece(outline, Lang.N("Piece"), _mirrorNewPieces);
         Changed?.Invoke();
     }
 
@@ -1916,6 +1930,12 @@ public sealed class PatternEditor
                 }
                 sb.Append(']');
             }
+            if (_mirrorNewPieces)
+            {
+                float mirrorAxis = _workspace.ActiveGarment?.SymmetryAxisX ?? 0;
+                sb.Append(",\"draftMirror\":");
+                AppendPoints(sb, draft.Select(p => new Vector2(2 * mirrorAxis - p.X, p.Y)));
+            }
         }
         // Pictures drawn behind the pattern: position and size in pattern centimetres, centre and Y up.
         sb.Append(",\"references\":[");
@@ -1951,14 +1971,15 @@ public sealed class PatternEditor
             max = new Vector2(120, 100);
         }
         sb.Append(inv, $",\"bounds\":[{min.X:0.###},{min.Y:0.###},{max.X:0.###},{max.Y:0.###}]");
-        if (!_uvMode && _workspace.ActiveGarment is { } symmetryGarment
-            && (symmetryGarment.SymmetryAxisX is not null || _tool == PatternTool.Symmetry))
+        var activeGarment = _workspace.ActiveGarment;
+        if (!_uvMode && (_mirrorNewPieces || _tool == PatternTool.Symmetry || activeGarment?.SymmetryAxisX is not null))
         {
-            float symmetryAxis = symmetryGarment.SymmetryAxisX ?? 0;
-            sb.Append(inv, $",\"symmetry\":{{\"axis\":{symmetryAxis:0.###},\"pairs\":[");
-            for (int i = 0; i < symmetryGarment.SymmetryLinks.Count; i++)
+            float symmetryAxis = activeGarment?.SymmetryAxisX ?? 0;
+            sb.Append(inv, $",\"symmetry\":{{\"axis\":{symmetryAxis:0.###},\"mirrorNewPieces\":{(_mirrorNewPieces ? "true" : "false")},\"pairs\":[");
+            int pairs = activeGarment?.SymmetryLinks.Count ?? 0;
+            for (int i = 0; i < pairs; i++)
             {
-                var link = symmetryGarment.SymmetryLinks[i];
+                var link = activeGarment!.SymmetryLinks[i];
                 if (i > 0)
                     sb.Append(',');
                 sb.Append('[').Append(Q(link.SourceId)).Append(',').Append(Q(link.MirrorId)).Append(']');

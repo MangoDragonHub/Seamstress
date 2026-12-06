@@ -716,5 +716,9 @@
   "Symmetry axis": "Axe de symétrie",
   "Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored.": "Cliquez sur une pièce pour la sélectionner, puis sur Lier la sélection pour créer une copie symétrique liée. Faites glisser l'axe pointillé pour déplacer la ligne de symétrie. Les modifications faites avec les autres outils restent symétriques.",
   "Link selected pieces to mirrored copies and choose the vertical axis they mirror across": "Lier les pièces sélectionnées à des copies symétriques et choisir l'axe vertical de symétrie",
-  "{0} mirror": "{0} (symétrique)"
+  "{0} mirror": "{0} (symétrique)",
+  "Mirror new pieces": "Symétrie des nouvelles pièces",
+  "Mirror New Pieces": "Symétrie des nouvelles pièces",
+  "New pieces will be mirrored across the garment's symmetry axis.": "Les nouvelles pièces seront symétriques par rapport à l'axe de symétrie du vêtement.",
+  "New pieces will no longer be mirrored.": "Les nouvelles pièces ne seront plus symétriques."
 }
