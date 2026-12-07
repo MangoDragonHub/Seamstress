@@ -160,6 +160,7 @@ Pane {
                 font.bold: true
                 elide: Text.ElideRight
                 text: root.sel.kind === "seam" ? tr("Seam")
+                    : root.sel.kind === "line" ? tr("Internal Line")
                     : root.sel.kind === "reference" ? root.sel.reference.name
                     : root.sel.kind === "collider" ? root.sel.collider.name
                     : root.sel.kind === "pieces" ? root.sel.piece.name
@@ -499,6 +500,23 @@ Pane {
                     opacity: 0.55
                     font.pixelSize: 11
                     text: tr("Applies to every piece in this garment and overrides the thickness set in Fabric Physics.")
+                }
+            }
+
+            // ---- Internal line -------------------------------------------------------
+            Section {
+                title: tr("Internal Line")
+                visible: root.sel.kind === "line"
+                InfoRow { label: tr("Piece"); value: root.sel.line ? root.sel.line.piece : "" }
+                InfoRow {
+                    label: tr("Length")
+                    value: root.sel.line ? (root.sel.line.length / root.cmUnit).toFixed(root.imperial ? 2 : 1) + " " + root.lengthName : ""
+                }
+                InfoRow { label: tr("Points"); value: root.sel.line ? root.sel.line.points.toString() : "" }
+                Button {
+                    Layout.fillWidth: true
+                    text: tr("Delete Internal Line")
+                    onClicked: App.deleteSelection()
                 }
             }
 

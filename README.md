@@ -16,8 +16,10 @@ Marvelous Designer.
   point, curve and topology edits in step; **Mirror new pieces** does the same for each shape drawn with the
   Polygon, Rectangle and Ellipse tools, and linked pairs stay mirrored when arranged in 3D. **Cut Hole**
   (right-click menu) cuts one selected piece in the shape of another lying on it, for pocket openings and the
-  like; the cut-out becomes a new piece, and the hole's edges can be sewn like any other. A faint front view of
-  the avatar is drawn behind the pieces, so you can see where the garment will fall on the body;
+  like; the cut-out becomes a new piece, and the hole's edges can be sewn like any other. **Internal Line**
+  (**L**) draws a line inside a piece that becomes part of the cloth mesh, ready to be sewn to another internal
+  line or an edge for darts, tucks and gathers; lines can be selected, deleted and saved with the project. A
+  faint front view of the avatar is drawn behind the pieces, so you can see where the garment will fall on the body;
   **View ▸ 2D: Show Avatar** hides it. **View ▸ References** places pictures behind the pieces and the
   body outline, for tracing a clothing reference or a pattern guide; drag, scale and rotate them in the view,
   or lock them in place and set their position, size and opacity in Properties.
@@ -219,7 +221,8 @@ the finished garment stays put and the new one drapes over it.
 | F | Frame all in 2D | Esc / Enter | Cancel / finish the current tool |
 | T | Transform points | Q / W / E / R | Handles: all / move / rotate / scale |
 | I | Inset Band | C | Cut pieces along a drawn line |
-| X | Rip cloth in 3D | G | Pinch cloth in 3D |
+| L | Internal Line | X | Rip cloth in 3D |
+| G | Pinch cloth in 3D | | |
 | M | Ruler (2D and 3D) | 5 | Orthographic 3D view on / off |
 | Y | Symmetry (linked mirror) | | |
 | 1 / 3 / Ctrl+1 | 3D front / side / back | Ctrl+wheel or configured drag | Dolly zoom in 3D |
@@ -289,10 +292,12 @@ Plain JSON, lengths in centimetres for patterns and metres for 3D placement:
 ```
 
 `curve` is the control point that bends the edge leaving that point. A seam joins `edge` *n* of one piece
-(the edge starting at point *n*, counting from 0) to an edge of another. A piece's optional `holes` are written
-like its `points`, run clockwise, and number their points on from the outline's. `subdivided` is an optional
-refinement that halves the mesh spacing. Anything left out gets a default, and the optional `drape` block (the
-simulated shape) can be deleted to return a piece to its flat placement.
+(the edge starting at point *n*, counting from 0) to an edge of another, or names an internal line with
+`"line": "<id>"`. A piece's optional `holes` are written like its `points`, run clockwise, and number their
+points on from the outline's. `internalLines` holds open lines drawn inside a piece, each with an `id` and
+`points` in the same form. `subdivided` is an optional refinement that halves the mesh spacing. Anything left
+out gets a default, and the optional `drape` block (the simulated shape) can be deleted to return a piece to
+its flat placement.
 
 ## Layout
 
@@ -326,6 +331,8 @@ missing one, has one the source no longer uses, or changes a placeholder. To add
 - Quad topology is quad-dominant, not pure: a grid of quads fills each piece and triangles remain where the
   outline is curved or slanted (typically 3–6 % of the faces). glTF and MakeHuman always receive triangles.
 - The 3D handles move and rotate whole pieces; points are still edited in the 2D view only.
+- Internal lines are drawn and deleted whole; their individual points are not yet edited. Cut, Rip, Inset Band and
+  Cut Hole remove the internal lines of pieces they change, so draw or sew them again afterwards.
 - FBX export is binary only and carries geometry, UVs, normals and materials (no skinning or animation).
 - Windows: see the note under *Building*. macOS is untried; `build.sh` builds there but does not package.
 - The Flatpak cannot start MakeHuman for you after *Send to MakeHuman* (it is sandboxed); the files are still

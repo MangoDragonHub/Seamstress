@@ -16,19 +16,20 @@ open next to it.
 3. [Coming from Marvelous Designer](#coming-from-marvelous-designer)
 4. [The 2D pattern view](#the-2d-pattern-view)
 5. [Sewing](#sewing)
-6. [The 3D view](#the-3d-view)
-7. [Simulation](#simulation)
-8. [Layers](#layers)
-9. [Properties](#properties)
-10. [Topology: face count, triangles and quads](#topology-face-count-triangles-and-quads)
-11. [Materials, UVs and texel density](#materials-uvs-and-texel-density)
-12. [Avatars](#avatars)
-13. [Saving and the project file](#saving-and-the-project-file)
-14. [Exporting](#exporting)
-15. [Send to MakeHuman](#send-to-makehuman)
-16. [Preferences](#preferences)
-17. [Keyboard and mouse reference](#keyboard-and-mouse-reference)
-18. [Troubleshooting](#troubleshooting)
+6. [Internal lines and darts](#internal-lines-and-darts)
+7. [The 3D view](#the-3d-view)
+8. [Simulation](#simulation)
+9. [Layers](#layers)
+10. [Properties](#properties)
+11. [Topology: face count, triangles and quads](#topology-face-count-triangles-and-quads)
+12. [Materials, UVs and texel density](#materials-uvs-and-texel-density)
+13. [Avatars](#avatars)
+14. [Saving and the project file](#saving-and-the-project-file)
+15. [Exporting](#exporting)
+16. [Send to MakeHuman](#send-to-makehuman)
+17. [Preferences](#preferences)
+18. [Keyboard and mouse reference](#keyboard-and-mouse-reference)
+19. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -105,14 +106,15 @@ The toolbar shows each tool as an icon. Hover over an icon to see its name, what
 | 4 | **Sew** | S | Click one edge, then another, to sew them together, or drag a box around several edges and press Enter. |
 | 5 | **Inset Band** | I | Cut a waistband, collar band or facing off pieces along the edges you click, already sewn on (see [Cutting bands from edges](#cutting-bands-from-edges)). |
 | 6 | **Cut** | C | Drag a line across pieces to cut them into separate pieces (see [Cutting pieces apart](#cutting-pieces-apart)). |
-| 7 | **Polygon** | P | Click to place corners; click the first corner again, double-click, or press Enter to finish. |
-| 8 | **Rectangle** | B | Drag out a rectangular piece. |
-| 9 | **Ellipse** | O | Drag out an elliptical piece. |
-| 10 | **Ruler** | M | Measure a distance in the 2D view, or between two points on the cloth or avatar in the 3D view (see [Measuring with the Ruler](#measuring-with-the-ruler)). |
-| 11 | **Symmetry** | Y | Link selected pieces to mirrored copies and drag the vertical axis they mirror across (see [Linked symmetry](#linked-symmetry)). |
-| 12 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
-| 13 | Redo | Ctrl+Shift+Z | Redo. |
-| 14 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
+| 7 | **Internal Line** | L | Draw a line inside a piece and sew it to another line or edge to make darts, tucks and gathers (see [Internal lines and darts](#internal-lines-and-darts)). |
+| 8 | **Polygon** | P | Click to place corners; click the first corner again, double-click, or press Enter to finish. |
+| 9 | **Rectangle** | B | Drag out a rectangular piece. |
+| 10 | **Ellipse** | O | Drag out an elliptical piece. |
+| 11 | **Ruler** | M | Measure a distance in the 2D view, or between two points on the cloth or avatar in the 3D view (see [Measuring with the Ruler](#measuring-with-the-ruler)). |
+| 12 | **Symmetry** | Y | Link selected pieces to mirrored copies and drag the vertical axis they mirror across (see [Linked symmetry](#linked-symmetry)). |
+| 13 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
+| 14 | Redo | Ctrl+Shift+Z | Redo. |
+| 15 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
 
 The keys are the defaults; every one of them can be changed in [Preferences ▸ Keyboard](#keyboard-shortcuts).
 
@@ -165,12 +167,13 @@ maps what you already know to where it lives here.
 
 - **Garments are separate objects.** A project holds any number of garments (a shirt, a skirt). The one you
   last clicked is the *active* garment, shown highlighted in Layers, and Simulate only affects that one.
-- **A seam joins a whole edge to a whole edge.** To sew part of an edge, split it first by double-clicking
-  it with the Edit Points tool; each part is then its own edge.
+- **A seam joins a whole edge to a whole edge**, or a whole internal line to another internal line or edge.
+  To sew part of an edge, split it first by double-clicking it with the Edit Points tool; each part is then its
+  own edge. Draw separate internal lines when only part of a line should be sewn.
 - **Units.** Patterns are in centimetres; 3D positions are in metres. To work in inches instead, switch
   **Measurements** to Imperial in [Preferences](#preferences).
-- **Not available yet:** internal lines and darts, seam allowance, trims (buttons, zippers), pressure and
-  wind, animation, and avatar posing or measurement editing.
+- **Not available yet:** seam allowance, trims (buttons, zippers), pressure and wind, animation, and avatar
+  posing or measurement editing.
 
 ---
 
@@ -468,6 +471,35 @@ Selecting a seam shows it in Properties:
 
 In the 3D view, seams that are not yet closed appear as red threads between the pieces. They disappear as
 simulation pulls each stitch shut.
+
+---
+## Internal lines and darts
+
+The **Internal Line** tool (**L**) draws an open line inside a piece, without cutting the piece apart. Click
+to add points; double-click or press **Enter** to finish, and **Esc** to cancel. Hold **Shift** to snap the
+next side to 15° steps and whole centimetres or inches. An internal line is drawn in red; click it to select it,
+read its length in Properties, or press **Delete** to remove it and any seams that use it. Individual points
+of an internal line cannot be dragged yet; delete the line and draw it again to change its shape.
+
+![An internal line selected inside the front of a tank top](images/internal-lines.png)
+
+![The Internal Line section in Properties, showing its piece, length and point count](images/internal-line-properties.png)
+
+Internal lines become part of the cloth mesh, so they can be sewn just like an edge. Pick **Sew** (**S**) and
+click an internal line, then another internal line or a boundary edge of the same garment. As with edges, the
+**Reverse Direction** button swaps which ends meet if the seam is twisted. A whole line is sewn to a whole
+line or edge; split a line into separate internal lines when only part of it should be sewn.
+
+![Two internal lines sewn together, with the seam and its length shown in blue](images/internal-seam.png)
+
+To make a **dart**, draw two internal lines from the point of the dart out to the piece's edge and sew the two
+lines together. To make a **tuck or gather**, sew one internal line to a boundary edge. The seam pulls the
+lines together as the garment simulates, folding the cloth along them; the fold is then kept in the drape and
+in exports.
+
+Internal lines belong to one piece and move, rotate, mirror and duplicate with it. **Cut**, **Rip**, **Inset
+Band** and **Cut Hole** currently remove the internal lines of a piece they change, and the seams that use
+them, as part of the same undo step. Draw or sew the lines again after cutting if they are still needed.
 
 ---
 
@@ -933,6 +965,9 @@ The file is plain JSON meant to be readable and editable by hand:
 - Pattern lengths are centimetres; 3D positions are metres; angles are degrees.
 - `curve` is the control point that bends the edge leaving that point.
 - A seam's `edge` number *n* means the edge that starts at point *n* of the piece, counting from 0.
+- A seam may instead name an internal line with `"line": "<id>"` in place of `"edge"`.
+- `internalLines` lists lines drawn inside a piece: each has an `id` and `points` in the same `at`/`curve` form as
+  the outline.
 - `holes` lists a piece's holes, each written like `points` and running clockwise. Their points are numbered on
   from the outline's: with four outline points, the first hole's first point (and the edge leaving it) is 4.
 - `subdivided` (true/false) refines the simulation mesh by halving the target spacing. Omit it for no subdivision.
@@ -1204,6 +1239,7 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 | V / A / T / S | Select / Edit Points / Transform Points / Sew |
 | I | Inset Band |
 | C | Cut pieces along a drawn line |
+| L | Draw an internal line inside a piece |
 | Q / W / E / R | Handles: all / move only / rotate only / scale only (both views) |
 | P / B / O | Polygon / Rectangle / Ellipse |
 | M | Ruler |

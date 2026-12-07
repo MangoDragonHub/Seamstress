@@ -16,7 +16,8 @@
 #
 # Raw files expected: overview, arranged, editpoints, sew, uv, quads, layered, bottom, pinch_before (a simulated
 # skirt), pinch (the same with --view pinch), avatar2d (a T-Shirt, --view nosel), inset (a Skirt,
-# --view inset,nosel), cut (a T-Shirt, --view cut), mh_0, mh_0.5, mh_1,
+# --view inset,nosel), cut (a T-Shirt, --view cut), internal-tank (--template "Tank Top" --view internal),
+# internalseam-tank (the same with --view internalseam), mh_0, mh_0.5, mh_1,
 # dlg_prefs, dlg_themes (--view prefsthemes), dlg_export, dlg_bodyshape. The pixel positions below assume a
 # 1920x1042 capture.
 import sys
@@ -100,6 +101,10 @@ save(load("avatar2d").crop((806, 72, 1587, 1016)), "avatar-2d")
 save(load("inset").crop((806, 72, 1587, 700)), "inset-band")
 # Cut: the T-shirt front split across its middle
 save(load("cut").crop((806, 72, 1587, 700)), "cut")
+# Internal lines: the selected line and its Properties card, and two lines sewn together
+save(load("internal-tank").crop((806, 300, 1587, 720)), "internal-lines")
+save(load("internal-tank").crop((1590, 72, 1920, 560)), "internal-line-properties")
+save(load("internalseam-tank").crop((806, 300, 1587, 720)), "internal-seam")
 
 # 6. Gizmo with callouts
 g = load("overview").crop((330, 290, 760, 640))

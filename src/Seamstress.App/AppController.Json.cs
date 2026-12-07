@@ -146,7 +146,11 @@ public partial class AppController
         var seam = doc.Garments.SelectMany(g => g.Seams).FirstOrDefault(s => s.Id == _workspace.SelectedSeamId);
         var reference = doc.References.FirstOrDefault(r => r.Id == _workspace.SelectedReferenceId);
         var collider = doc.FindCollider(_workspace.SelectedColliderId);
-        string kind = collider != null ? "collider" : reference != null ? "reference" : seam != null ? "seam" : pieces.Count > 0 ? "pieces" : garment != null ? "garment" : "none";
+        var selectedLine = _workspace.SelectedInternalLine;
+        var linePiece = selectedLine is { } sl ? doc.FindPiece(sl.PieceId) : null;
+        var internalLine = linePiece?.FindInternalLine(selectedLine?.LineId);
+        string kind = collider != null ? "collider" : reference != null ? "reference" : seam != null ? "seam"
+            : internalLine != null ? "line" : pieces.Count > 0 ? "pieces" : garment != null ? "garment" : "none";
         sb.Append("\"kind\":\"").Append(kind).Append("\",\"count\":").Append(pieces.Count);
 
         if (garment != null)
@@ -235,11 +239,27 @@ public partial class AppController
             var owner = doc.Garments.First(g => g.Seams.Contains(seam));
             var a = owner.FindPiece(seam.A.PieceId);
             var b = owner.FindPiece(seam.B.PieceId);
+            static string Label(PatternPiece? piece, EdgeRef end)
+                => piece == null ? "?"
+                    : end.IsLine ? $"{piece.Name} · line"
+                    : $"{piece.Name} · edge {end.Edge + 1}";
+            static float Length(PatternPiece? piece, EdgeRef end)
+                => piece == null ? 0
+                    : end.IsLine ? (piece.FindInternalLine(end.LineId) is { } line ? Outline.InternalLineLength(line) : 0)
+                    : end.Edge >= 0 && end.Edge < piece.EdgeCount ? Outline.EdgeLength(piece, end.Edge) : 0;
             sb.Append(",\"seam\":{\"id\":").Append(Q(seam.Id)).Append(",\"reversed\":").Append(B(seam.Reversed));
-            sb.Append(",\"a\":").Append(Q(a == null ? "?" : $"{a.Name} · edge {seam.A.Edge + 1}"));
-            sb.Append(",\"b\":").Append(Q(b == null ? "?" : $"{b.Name} · edge {seam.B.Edge + 1}"));
-            sb.Append(",\"lengthA\":").Append(N(a == null ? 0 : Outline.EdgeLength(a, seam.A.Edge)));
-            sb.Append(",\"lengthB\":").Append(N(b == null ? 0 : Outline.EdgeLength(b, seam.B.Edge))).Append('}');
+            sb.Append(",\"a\":").Append(Q(Label(a, seam.A)));
+            sb.Append(",\"b\":").Append(Q(Label(b, seam.B)));
+            sb.Append(",\"lengthA\":").Append(N(Length(a, seam.A)));
+            sb.Append(",\"lengthB\":").Append(N(Length(b, seam.B))).Append('}');
+        }
+
+        if (internalLine != null)
+        {
+            sb.Append(",\"line\":{\"id\":").Append(Q(internalLine.Id));
+            sb.Append(",\"piece\":").Append(Q(linePiece!.Name));
+            sb.Append(",\"length\":").Append(N(Outline.InternalLineLength(internalLine)));
+            sb.Append(",\"points\":").Append(internalLine.Points.Count).Append('}');
         }
 
         sb.Append(",\"presets\":[").Append(string.Join(",", FabricPhysics.Presets.Select(p => Q(p.Preset)))).Append(']');
@@ -372,6 +392,40 @@ public partial class AppController
             _editor.PointerMove((from + to) / 2, 0.5f);
             _editor.PointerMove(to, 0.5f);
             _editor.PointerUp(to);
+        }
+        if (options.View.Contains("internal") && _workspace.Document.AllPieces().FirstOrDefault() is { Points.Count: >= 3 } lined)
+        {
+            // For documentation screenshots: two internal lines forming a dart on the first piece. "internalseam"
+            // also sews them together and selects the seam; plain "internal" selects the first line.
+            var (lo, hi) = Outline.Bounds(lined);
+            float w = hi.X - lo.X, h = hi.Y - lo.Y;
+            var apex = new System.Numerics.Vector2(lo.X + w * 0.5f, lo.Y + h * 0.38f);
+            var left = new System.Numerics.Vector2(lo.X + w * 0.32f, lo.Y + h * 0.68f);
+            var right = new System.Numerics.Vector2(lo.X + w * 0.68f, lo.Y + h * 0.68f);
+            var a = _workspace.AddInternalLine(lined.Id, new[]
+            {
+                new PatternPoint(apex.X, apex.Y), new PatternPoint(left.X, left.Y),
+            }, out _);
+            var b = _workspace.AddInternalLine(lined.Id, new[]
+            {
+                new PatternPoint(apex.X, apex.Y), new PatternPoint(right.X, right.Y),
+            }, out _);
+            if (options.View.Contains("seam") && a != null && b != null)
+            {
+                var seam = _workspace.AddSeams(new[]
+                {
+                    (EdgeRef.InternalLine(lined.Id, a.Id), EdgeRef.InternalLine(lined.Id, b.Id), true),
+                }).FirstOrDefault();
+                if (seam != null)
+                    _workspace.SelectSeam(seam.Id);
+                _editor.Tool = PatternTool.Sew;
+            }
+            else
+            {
+                if (a != null)
+                    _workspace.SelectInternalLine(lined.Id, a.Id);
+                _editor.Tool = PatternTool.InternalLine;
+            }
         }
         if (options.View.Contains("inset"))
         {

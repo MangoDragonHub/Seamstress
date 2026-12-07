@@ -13,7 +13,7 @@ namespace Seamstress.Core.IO;
 public static class GarmentFile
 {
     public const string FormatName = "seamstress-garment";
-    public const int FormatVersion = 4;
+    public const int FormatVersion = 5;
     public const string Extension = ".garment.json";
 
     public static void Save(Document document, string path)
@@ -173,10 +173,11 @@ public static class GarmentFile
                 }
 
                 // "edge" n is the edge that starts at point n of the piece (counting from 0, outline first, then holes).
+                // A seam may instead join an internal line, named by "line".
                 w.WritePropertyName("seams");
                 w.WriteRawValue(Lines(g.Seams.Select(s =>
-                    $"{{ \"id\": {Quote(s.Id)}, \"from\": {{ \"piece\": {Quote(s.A.PieceId)}, \"edge\": {s.A.Edge} }}, "
-                    + $"\"to\": {{ \"piece\": {Quote(s.B.PieceId)}, \"edge\": {s.B.Edge} }}, \"reversed\": {(s.Reversed ? "true" : "false")} }}"), 4));
+                    $"{{ \"id\": {Quote(s.Id)}, \"from\": {EndJson(s.A)}, "
+                    + $"\"to\": {EndJson(s.B)}, \"reversed\": {(s.Reversed ? "true" : "false")} }}"), 4));
                 if (g.SymmetryAxisX is { } axis)
                     w.WriteNumber("symmetryAxis", axis);
                 if (g.SymmetryLinks.Count > 0)
@@ -194,6 +195,11 @@ public static class GarmentFile
     }
 
     private static string Quote(string s) => JsonSerializer.Serialize(s);
+
+    private static string EndJson(EdgeRef end)
+        => end.IsLine
+            ? $"{{ \"piece\": {Quote(end.PieceId)}, \"line\": {Quote(end.LineId!)} }}"
+            : $"{{ \"piece\": {Quote(end.PieceId)}, \"edge\": {end.Edge} }}";
 
     /// <summary>A JSON array with one compact item per line, indented to sit at the given nesting depth.</summary>
     private static string Lines(IEnumerable<string> items, int depth)
@@ -227,6 +233,13 @@ public static class GarmentFile
             // Holes go clockwise; their points are numbered on from the outline's, which is how seams name their edges.
             w.WritePropertyName("holes");
             w.WriteRawValue(Lines(p.Holes.Select(hole => Lines(hole.Select(Point), 7)), 6));
+        }
+        if (p.InternalLines.Count > 0)
+        {
+            // Open polylines inside the piece; points use the same "at"/"curve" form as outlines.
+            w.WritePropertyName("internalLines");
+            w.WriteRawValue(Lines(p.InternalLines.Select(line =>
+                $"{{ \"id\": {Quote(line.Id)}, \"points\": [{string.Join(", ", line.Points.Select(Point))}] }}"), 6));
         }
 
         w.WritePropertyName("placement");
@@ -397,10 +410,8 @@ public static class GarmentFile
             {
                 var seam = new Seam();
                 seam.Id = Str(s, "id") ?? seam.Id;
-                if (s.TryGetProperty("from", out var from))
-                    seam.A = new EdgeRef(Str(from, "piece") ?? "", (int)Num(from, "edge", 0));
-                if (s.TryGetProperty("to", out var to))
-                    seam.B = new EdgeRef(Str(to, "piece") ?? "", (int)Num(to, "edge", 0));
+                seam.A = ReadEnd(s, "from") ?? new EdgeRef("", 0);
+                seam.B = ReadEnd(s, "to") ?? new EdgeRef("", 0);
                 seam.Reversed = Bool(s, "reversed", false);
                 garment.Seams.Add(seam);
             }
@@ -469,7 +480,20 @@ public static class GarmentFile
     private static bool EdgeExists(Garment garment, EdgeRef edge)
     {
         var piece = garment.FindPiece(edge.PieceId);
-        return piece != null && edge.Edge >= 0 && edge.Edge < piece.EdgeCount;
+        return piece != null && (edge.IsLine
+            ? piece.FindInternalLine(edge.LineId) is { Points.Count: >= 2 }
+            : edge.Edge >= 0 && edge.Edge < piece.EdgeCount);
+    }
+
+    private static EdgeRef? ReadEnd(JsonElement seam, string name)
+    {
+        if (!seam.TryGetProperty(name, out var end) || end.ValueKind != JsonValueKind.Object)
+            return null;
+        string piece = Str(end, "piece") ?? "";
+        string? line = Str(end, "line");
+        return line != null
+            ? EdgeRef.InternalLine(piece, line)
+            : new EdgeRef(piece, (int)Num(end, "edge", 0));
     }
 
     private static PatternPiece ReadPiece(JsonElement p)
@@ -490,6 +514,13 @@ public static class GarmentFile
                 : new List<PatternPoint>();
             if (hole.Count >= 3)
                 piece.Holes.Add(hole);
+        }
+        foreach (var line in Items(p, "internalLines"))
+        {
+            var internalLine = new InternalLine { Id = Str(line, "id") ?? Document.NewId() };
+            internalLine.Points.AddRange(Items(line, "points").Select(ReadPoint));
+            if (internalLine.Points.Count >= 2)
+                piece.InternalLines.Add(internalLine);
         }
         if (p.TryGetProperty("placement", out var placement) && placement.ValueKind == JsonValueKind.Object)
         {

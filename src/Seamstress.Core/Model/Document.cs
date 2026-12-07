@@ -47,6 +47,9 @@ public sealed class Document
 
     public FabricMaterial? FindMaterial(string? id) => Materials.FirstOrDefault(m => m.Id == id);
 
+    public InternalLine? FindInternalLine(string? pieceId, string? lineId)
+        => FindPiece(pieceId)?.FindInternalLine(lineId);
+
     public IEnumerable<PatternPiece> AllPieces() => Garments.SelectMany(g => g.Pieces);
 
     /// <summary>Returns a name not yet used by any garment, group or piece.</summary>
@@ -297,6 +300,22 @@ public sealed class PatternPoint
     public PatternPoint Clone() => (PatternPoint)MemberwiseClone();
 }
 
+/// <summary>
+/// An open polyline drawn inside a pattern piece. Its segments use the same quadratic-curve convention as outline
+/// edges: a point's <see cref="PatternPoint.Curve"/> bends the segment that starts at it.
+/// </summary>
+public sealed class InternalLine
+{
+    public string Id { get; set; } = Document.NewId();
+    public List<PatternPoint> Points { get; set; } = new();
+
+    public InternalLine Clone() => new()
+    {
+        Id = Id,
+        Points = Points.Select(p => p.Clone()).ToList(),
+    };
+}
+
 /// <summary>Where a flat piece is placed around the avatar before simulation.</summary>
 public sealed class Placement
 {
@@ -342,6 +361,13 @@ public sealed class PatternPiece
     /// </summary>
     public List<List<PatternPoint>> Holes { get; set; } = new();
 
+    /// <summary>
+    /// Lines drawn inside the piece, open polylines in local centimetres. They are not part of the outline; the mesh
+    /// is split along them so they can be sewn to another internal line or to a boundary edge, forming darts, tucks
+    /// and gathers.
+    /// </summary>
+    public List<InternalLine> InternalLines { get; set; } = new();
+
     public Placement Placement { get; set; } = new();
     public FabricPhysics Physics { get; set; } = new();
     public string? MaterialId { get; set; }
@@ -381,6 +407,7 @@ public sealed class PatternPiece
         Origin = Origin,
         Points = Points.Select(p => p.Clone()).ToList(),
         Holes = Holes.Select(h => h.Select(p => p.Clone()).ToList()).ToList(),
+        InternalLines = InternalLines.Select(l => l.Clone()).ToList(),
         Placement = Placement.Clone(),
         Physics = Physics.Clone(),
         MaterialId = MaterialId,
@@ -453,6 +480,9 @@ public sealed class PatternPiece
     /// <summary>True when point (or edge) <paramref name="index"/> is part of a hole rather than the outline.</summary>
     public bool InHole(int index) => index >= Points.Count;
 
+    public InternalLine? FindInternalLine(string? id)
+        => id == null ? null : InternalLines.FirstOrDefault(l => l.Id == id);
+
     public IEnumerable<PatternPoint> AllPoints() => Holes.Aggregate((IEnumerable<PatternPoint>)Points, (all, hole) => all.Concat(hole));
 
     public void ClearDrape()
@@ -474,6 +504,11 @@ public sealed class EdgeRef
     public string PieceId { get; set; } = "";
     public int Edge { get; set; }
 
+    /// <summary>When set, this refers to an internal line instead of a boundary edge; <see cref="Edge"/> is ignored.</summary>
+    public string? LineId { get; set; }
+
+    public bool IsLine => LineId != null;
+
     public EdgeRef() { }
     public EdgeRef(string pieceId, int edge)
     {
@@ -481,8 +516,11 @@ public sealed class EdgeRef
         Edge = edge;
     }
 
-    public EdgeRef Clone() => new(PieceId, Edge);
-    public bool Matches(string pieceId, int edge) => PieceId == pieceId && Edge == edge;
+    public static EdgeRef InternalLine(string pieceId, string lineId) => new() { PieceId = pieceId, Edge = -1, LineId = lineId };
+
+    public EdgeRef Clone() => new(PieceId, Edge) { LineId = LineId };
+    public bool Matches(string pieceId, int edge) => !IsLine && PieceId == pieceId && Edge == edge;
+    public bool MatchesLine(string pieceId, string lineId) => IsLine && PieceId == pieceId && LineId == lineId;
 }
 
 /// <summary>Sews edge <see cref="A"/> to edge <see cref="B"/>.</summary>

@@ -43,6 +43,13 @@ QtObject {
         App.reverseSeam()
         check("seam reversed", scene().seams[0].reversed === true)
 
+        // An internal line inside the first rectangle is saved like a piece's other geometry.
+        App.tool = "InternalLine"
+        App.pointerDown(10, 10, 1, false); App.pointerUp(10, 10)
+        App.pointerDown(10, 50, 1, false); App.pointerUp(10, 50)
+        App.confirmTool()
+        check("internal line added", scene().pieces[0].internalLines.length === 1)
+
         // Move a piece, then undo and redo the move.
         App.tool = "Select"
         const before = scene().pieces[0].label[0]

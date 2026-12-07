@@ -17,6 +17,9 @@ public sealed class PieceMesh
     /// <summary>For each outline edge, its vertices from the edge's start point to its end point.</summary>
     public required int[][] EdgeChains { get; init; }
 
+    /// <summary>For each internal line, its vertices in order.</summary>
+    public Dictionary<string, int[]> InternalChains { get; init; } = new();
+
     public required int BoundaryCount { get; init; }
 
     /// <summary>
@@ -108,11 +111,17 @@ public static class Mesher
         for (int i = 0; i < pieces.Count; i++)
             pieceIndex[pieces[i].Id] = i;
 
-        // Sewn edges must have the same number of segments so their vertices pair up one to one.
+        // Sewn edges must have the same number of segments so their vertices pair up one to one. Internal lines take
+        // part in the same count so a line sewn to an edge can share its subdivision.
         var edgeOffset = new int[pieces.Count + 1];
+        var lineOffset = new int[pieces.Count + 1];
         for (int i = 0; i < pieces.Count; i++)
+        {
             edgeOffset[i + 1] = edgeOffset[i] + pieces[i].EdgeCount;
-        var segments = new int[edgeOffset[^1]];
+            lineOffset[i + 1] = lineOffset[i] + pieces[i].InternalLines.Count;
+        }
+        int edgeTotal = edgeOffset[^1];
+        var segments = new int[edgeTotal + lineOffset[^1]];
         var parent = new int[segments.Length];
         for (int i = 0; i < pieces.Count; i++)
         {
@@ -127,6 +136,16 @@ public static class Mesher
                     n = Math.Max(n, 3);
                 segments[id] = Math.Min(n, 2000);
             }
+            for (int l = 0; l < pieces[i].InternalLines.Count; l++)
+            {
+                int id = edgeTotal + lineOffset[i] + l;
+                parent[id] = id;
+                var line = pieces[i].InternalLines[l];
+                float length = Outline.InternalLineLength(line);
+                int n = Math.Max(line.Points.Count - 1,
+                    (int)MathF.Ceiling(length / distance - 1e-3f));
+                segments[id] = Math.Min(n, 2000);
+            }
         }
 
         int Find(int a)
@@ -136,15 +155,26 @@ public static class Mesher
             return a;
         }
 
+        int Endpoint(int piece, EdgeRef end)
+        {
+            if (end.IsLine)
+            {
+                var line = pieces[piece].FindInternalLine(end.LineId);
+                if (line == null)
+                    return -1;
+                int index = pieces[piece].InternalLines.IndexOf(line);
+                return index < 0 ? -1 : edgeTotal + lineOffset[piece] + index;
+            }
+            return end.Edge >= 0 && end.Edge < pieces[piece].EdgeCount ? edgeOffset[piece] + end.Edge : -1;
+        }
+
         var validSeams = new List<(Seam Seam, int A, int B)>();
         foreach (var seam in garment.Seams)
         {
             if (!pieceIndex.TryGetValue(seam.A.PieceId, out int pa) || !pieceIndex.TryGetValue(seam.B.PieceId, out int pb))
                 continue;
-            if (seam.A.Edge < 0 || seam.A.Edge >= pieces[pa].EdgeCount || seam.B.Edge < 0 || seam.B.Edge >= pieces[pb].EdgeCount)
-                continue;
-            int a = edgeOffset[pa] + seam.A.Edge, b = edgeOffset[pb] + seam.B.Edge;
-            if (a == b)
+            int a = Endpoint(pa, seam.A), b = Endpoint(pb, seam.B);
+            if (a < 0 || b < 0 || a == b)
                 continue;
             validSeams.Add((seam, a, b));
             int ra = Find(a), rb = Find(b);
@@ -162,15 +192,19 @@ public static class Mesher
         {
             var counts = new int[pieces[i].EdgeCount];
             Array.Copy(segments, edgeOffset[i], counts, 0, counts.Length);
-            meshes.Add(BuildPiece(pieces[i], counts, garment.EffectiveMeshDistance(pieces[i]), garment.Topology));
+            var lineCounts = new int[pieces[i].InternalLines.Count];
+            Array.Copy(segments, edgeTotal + lineOffset[i], lineCounts, 0, lineCounts.Length);
+            meshes.Add(BuildPiece(pieces[i], counts, garment.EffectiveMeshDistance(pieces[i]), garment.Topology, lineCounts));
         }
 
         var stitches = new List<Stitch>();
         foreach (var (seam, a, b) in validSeams)
         {
             int pa = pieceIndex[seam.A.PieceId], pb = pieceIndex[seam.B.PieceId];
-            var chainA = meshes[pa].EdgeChains[seam.A.Edge];
-            var chainB = meshes[pb].EdgeChains[seam.B.Edge];
+            var chainA = Chain(meshes[pa], seam.A);
+            var chainB = Chain(meshes[pb], seam.B);
+            if (chainA == null || chainB == null)
+                continue;
             int n = Math.Min(chainA.Length, chainB.Length);
             for (int k = 0; k < n; k++)
             {
@@ -185,9 +219,14 @@ public static class Mesher
         return new GarmentMesh { Garment = garment, Pieces = meshes, Stitches = stitches };
     }
 
+    private static int[]? Chain(PieceMesh mesh, EdgeRef end)
+        => end.IsLine
+            ? mesh.InternalChains.GetValueOrDefault(end.LineId ?? "")
+            : end.Edge >= 0 && end.Edge < mesh.EdgeChains.Length ? mesh.EdgeChains[end.Edge] : null;
+
     /// <summary>Triangulates one piece with the given number of segments on each outline and hole edge.</summary>
     public static PieceMesh BuildPiece(PatternPiece piece, int[] edgeSegments, float particleDistance,
-        MeshTopology topology = MeshTopology.Triangles)
+        MeshTopology topology = MeshTopology.Triangles, IReadOnlyList<int>? lineSegments = null)
     {
         bool quads = topology == MeshTopology.Quads;
         int edgeCount = piece.EdgeCount;
@@ -244,6 +283,55 @@ public static class Mesher
             max = Vector2.Max(max, p);
         }
         var points = new List<Vector2>(boundary);
+        var internalChains = new Dictionary<string, int[]>();
+        var internalBow = new List<(int Index, Vector2 Normal)>();
+        var constrainedEdges = new HashSet<long>();
+        for (int li = 0; li < piece.InternalLines.Count; li++)
+        {
+            var line = piece.InternalLines[li];
+            if (line.Points.Count < 2)
+                continue;
+            int requested = lineSegments != null && li < lineSegments.Count ? lineSegments[li] : 0;
+            if (requested <= 0)
+                requested = Math.Max(line.Points.Count - 1, (int)MathF.Ceiling(Outline.InternalLineLength(line) / h - 1e-3f));
+            var counts = Outline.InternalLineSegments(line, requested);
+            var sampled = Outline.SampleInternalLine(line, counts);
+            var chain = new int[sampled.Length];
+            for (int k = 0; k < sampled.Length; k++)
+            {
+                int existing = -1;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    if (Vector2.DistanceSquared(points[i], sampled[k]) <= 1e-8f)
+                    {
+                        existing = i;
+                        break;
+                    }
+                }
+                if (existing >= 0)
+                {
+                    chain[k] = existing;
+                    continue;
+                }
+                chain[k] = points.Count;
+                points.Add(sampled[k]);
+                if (k > 0 && k + 1 < sampled.Length)
+                {
+                    var direction = sampled[k + 1] - sampled[k - 1];
+                    var normal = direction.LengthSquared() > 1e-12f
+                        ? Vector2.Normalize(new Vector2(-direction.Y, direction.X))
+                        : Vector2.Zero;
+                    internalBow.Add((chain[k], normal));
+                }
+            }
+            internalChains[line.Id] = chain;
+            for (int k = 0; k + 1 < chain.Length; k++)
+            {
+                int a = chain[k], b = chain[k + 1];
+                constrainedEdges.Add(a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a);
+            }
+        }
+        int fixedCount = points.Count;
         var centre = (min + max) / 2;
         float rowHeight = quads ? h : h * 0.8660254f;
         int rows = (int)MathF.Ceiling((max.Y - min.Y) / rowHeight / 2) + 1;
@@ -263,6 +351,8 @@ public static class Mesher
                     if (!OnCloth(outer, holes, p))
                         continue;
                     if (Outline.DistanceToPolyline(p, outer, true) < clearance || holes.Any(hole => Outline.DistanceToPolyline(p, hole, true) < clearance))
+                        continue;
+                    if (piece.InternalLines.Any(line => line.Points.Count >= 2 && Outline.DistanceToInternalLine(line, p) < clearance))
                         continue;
                     points.Add(p);
                 }
@@ -291,7 +381,17 @@ public static class Mesher
             }
         }
         uint seed = 0x9E3779B9;
-        for (int i = boundaryCount; i < total; i++)
+        for (int i = boundaryCount; i < fixedCount; i++)
+        {
+            xs[i] = points[i].X;
+            ys[i] = points[i].Y;
+        }
+        foreach (var (index, normal) in internalBow)
+        {
+            xs[index] = points[index].X + normal.X * h * 1e-5;
+            ys[index] = points[index].Y + normal.Y * h * 1e-5;
+        }
+        for (int i = fixedCount; i < total; i++)
         {
             seed = seed * 1664525 + 1013904223;
             double jx = ((seed >> 8) & 0xFFFF) / 65535.0 - 0.5;
@@ -301,7 +401,15 @@ public static class Mesher
             ys[i] = points[i].Y + jy * h * 2e-3;
         }
 
-        var raw = Delaunay.Triangulate(xs, ys);
+        var constraints = new List<(int A, int B)>(constrainedEdges.Count);
+        foreach (var line in piece.InternalLines)
+        {
+            if (!internalChains.TryGetValue(line.Id, out var chain))
+                continue;
+            for (int k = 0; k + 1 < chain.Length; k++)
+                constraints.Add((chain[k], chain[k + 1]));
+        }
+        var raw = Delaunay.Triangulate(xs, ys, constraints);
         var displaced = new Vector2[boundaryCount];
         for (int i = 0; i < boundaryCount; i++)
             displaced[i] = new Vector2((float)xs[i], (float)ys[i]);
@@ -331,8 +439,9 @@ public static class Mesher
             Points = pointArray,
             Triangles = triangles.ToArray(),
             EdgeChains = chains,
+            InternalChains = internalChains,
             BoundaryCount = boundaryCount,
-            Polygons = quads ? PairIntoQuads(pointArray, triangles) : null,
+            Polygons = quads ? PairIntoQuads(pointArray, triangles, constrainedEdges) : null,
             Key = Fingerprint(pointArray, triangles.Count),
         };
     }
@@ -341,7 +450,7 @@ public static class Mesher
     /// Merges pairs of triangles into quads, best-shaped pairs first. Grid cells in the interior always pair up;
     /// along curved or slanted outlines some triangles are left over.
     /// </summary>
-    private static int[][] PairIntoQuads(Vector2[] points, List<int> triangles)
+    private static int[][] PairIntoQuads(Vector2[] points, List<int> triangles, HashSet<long>? blockedEdges = null)
     {
         int count = triangles.Count / 3;
         var owner = new Dictionary<long, int>();
@@ -352,6 +461,8 @@ public static class Mesher
             {
                 int a = triangles[3 * t + k], b = triangles[3 * t + (k + 1) % 3], c = triangles[3 * t + (k + 2) % 3];
                 long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                if (blockedEdges != null && blockedEdges.Contains(key))
+                    continue;
                 if (!owner.TryGetValue(key, out int other))
                 {
                     owner[key] = t * 3 + k;

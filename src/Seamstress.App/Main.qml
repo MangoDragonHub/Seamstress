@@ -180,6 +180,7 @@ ApplicationWindow {
         "tool.sew": () => App.tool = "Sew",
         "tool.insetBand": () => App.tool = "InsetBand",
         "tool.cut": () => App.tool = "Cut",
+        "tool.internalLine": () => App.tool = "InternalLine",
         "tool.polygon": () => App.tool = "Polygon",
         "tool.rectangle": () => App.tool = "Rectangle",
         "tool.ellipse": () => App.tool = "Ellipse",
@@ -510,6 +511,8 @@ ApplicationWindow {
                 ToolChoice { label: tr("Inset Band"); tool: "InsetBand"; command: "tool.insetBand"; iconFile: "inset-band.svg"; tip: tr("Cut a band (a waistband, collar band or facing) off pieces along the edges you click, already sewn on") }
                 ButtonDivider {}
                 ToolChoice { label: tr("Cut"); tool: "Cut"; command: "tool.cut"; iconFile: "cut.svg"; tip: tr("Draw a line across pieces to cut them into separate pieces") }
+                GroupDivider {}
+                ToolChoice { label: tr("Internal Line"); tool: "InternalLine"; command: "tool.internalLine"; iconFile: "internal-line.svg"; tip: tr("Draw a line inside a piece to sew as a dart, tuck or gather") }
                 GroupDivider {}
                 ToolChoice { label: tr("Polygon"); tool: "Polygon"; command: "tool.polygon"; iconFile: "polygon.svg"; tip: tr("Draw a piece corner by corner") }
                 ButtonDivider {}

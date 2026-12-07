@@ -348,6 +348,26 @@ Item {
                 ctx.stroke()
             }
 
+            if (!root.uv) {
+                // Internal lines are drawn inside the cloth; they can be sewn like an edge.
+                for (const p of s.pieces) {
+                    for (const line of (p.internalLines || [])) {
+                        ctx.strokeStyle = line.selected ? root.accent : "#e5484d"
+                        ctx.lineWidth = line.selected ? 4 : 2
+                        ctx.setLineDash(line.selected ? [] : [7, 3])
+                        trace(ctx, line.points, false)
+                        ctx.stroke()
+                        ctx.setLineDash([])
+                        if (line.selected) {
+                            const pts = line.points
+                            ctx.fillStyle = root.accent
+                            ctx.beginPath(); ctx.arc(root.sx(pts[0]), root.sy(pts[1]), 4.5, 0, Math.PI * 2); ctx.fill()
+                            ctx.beginPath(); ctx.arc(root.sx(pts[pts.length - 2]), root.sy(pts[pts.length - 1]), 4.5, 0, Math.PI * 2); ctx.fill()
+                        }
+                    }
+                }
+            }
+
             for (const seam of s.seams) {
                 ctx.strokeStyle = seam.color
                 ctx.lineWidth = seam.selected ? 5 : 3

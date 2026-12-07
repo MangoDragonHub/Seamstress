@@ -78,10 +78,11 @@ public partial class AppController : INotifyPropertyChanged
         };
         _editor.SewMade += count => StatusText = count switch
         {
-            0 => Lang.T("Select at least two edges to sew."),
+            0 => Lang.T("Select at least two edges or internal lines to sew."),
             1 => Lang.T("Sewed one pair of edges."),
             _ => Lang.F("Sewed {0} pairs of edges.", count),
         };
+        _editor.InternalLineMade += problem => StatusText = problem ?? Lang.T("Added an internal line.");
         if (_settings.DetectMakeHuman())
             TrySaveSettings();
         InitTheme();
@@ -528,6 +529,11 @@ public partial class AppController : INotifyPropertyChanged
         var point = new Vector2((float)x, (float)y);
         if (_editor.HitPiece(point) is { } piece)
         {
+            if (_editor.HitInternalLine(point, 0.5f) is { } line)
+            {
+                _workspace.SelectInternalLine(line.Piece.Id, line.Line.Id);
+                return;
+            }
             if (!_workspace.SelectedPieces.Contains(piece.Id))
                 _workspace.SelectPiece(piece.Id);
             return;

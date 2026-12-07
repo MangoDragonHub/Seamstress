@@ -21,6 +21,9 @@ public sealed class Workspace
     public string? SelectedSeamId { get; private set; }
     public (string PieceId, int Index)? SelectedPoint { get; private set; }
 
+    /// <summary>The internal line selected in the 2D view, if any.</summary>
+    public (string PieceId, string LineId)? SelectedInternalLine { get; private set; }
+
     /// <summary>Mesh vertices selected with the 3D pin brush, by piece id; not part of the document.</summary>
     public Dictionary<string, HashSet<int>> PinSelection { get; } = new();
     private readonly Dictionary<string, string> _pinSelectionKeys = new();
@@ -118,13 +121,24 @@ public sealed class Workspace
                 hash.Add(point.Position);
                 hash.Add(point.Curve);
             }
+            foreach (var line in piece.InternalLines)
+            {
+                hash.Add(line.Id);
+                foreach (var point in line.Points)
+                {
+                    hash.Add(point.Position);
+                    hash.Add(point.Curve);
+                }
+            }
         }
         foreach (var seam in garment.Seams)
         {
             hash.Add(seam.A.PieceId);
             hash.Add(seam.A.Edge);
+            hash.Add(seam.A.LineId);
             hash.Add(seam.B.PieceId);
             hash.Add(seam.B.Edge);
+            hash.Add(seam.B.LineId);
             hash.Add(seam.Reversed);
         }
         return $"{garment.Pieces.Count}:{garment.Seams.Count}:{hash.ToHashCode()}";
@@ -176,6 +190,7 @@ public sealed class Workspace
         SelectedPieces.Clear();
         SelectedSeamId = null;
         SelectedPoint = null;
+        SelectedInternalLine = null;
         SelectedLayerId = null;
         SelectedReferenceId = null;
         SelectedColliderId = null;
@@ -195,6 +210,7 @@ public sealed class Workspace
             return;
         SelectedSeamId = null;
         SelectedPoint = null;
+        SelectedInternalLine = null;
         SelectedLayerId = null;
         SelectedReferenceId = null;
         SelectedColliderId = null;
@@ -227,6 +243,19 @@ public sealed class Workspace
         SelectedSeamId = seamId;
         var owner = Document.Garments.FirstOrDefault(g => g.Seams.Any(s => s.Id == seamId));
         ActiveGarmentId = owner?.Id ?? ActiveGarmentId;
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Selects an internal line, highlighting the piece it belongs to.</summary>
+    public void SelectInternalLine(string pieceId, string lineId)
+    {
+        var garment = Document.GarmentOfPiece(pieceId);
+        if (garment?.FindPiece(pieceId)?.FindInternalLine(lineId) == null)
+            return;
+        ClearSelectionState();
+        SelectedPieces.Add(pieceId);
+        SelectedInternalLine = (pieceId, lineId);
+        ActiveGarmentId = garment.Id;
         SelectionChanged?.Invoke();
     }
 
@@ -509,6 +538,12 @@ public sealed class Workspace
                 changed = true;
             }
         }
+        if (SelectedInternalLine is { } selectedLine
+            && Document.FindPiece(selectedLine.PieceId)?.FindInternalLine(selectedLine.LineId) == null)
+        {
+            SelectedInternalLine = null;
+            changed = true;
+        }
         if (SelectedLayerId != null && Document.FindGarment(SelectedLayerId) == null
             && !Document.Garments.Any(g => g.FindGroup(SelectedLayerId) != null))
         {
@@ -757,6 +792,123 @@ public sealed class Workspace
         return piece;
     }
 
+    /// <summary>
+    /// Adds an open internal line in a piece's local centimetres. Returns null and a reason when the line is outside
+    /// the cloth, crosses itself or crosses an existing internal line.
+    /// </summary>
+    public InternalLine? AddInternalLine(string pieceId, IReadOnlyList<PatternPoint> points, out string? problem)
+    {
+        problem = null;
+        var garment = Document.GarmentOfPiece(pieceId);
+        var piece = garment?.FindPiece(pieceId);
+        if (garment == null || piece == null)
+        {
+            problem = Lang.T("Choose a piece to draw the internal line on.");
+            return null;
+        }
+        if (points.Count < 2)
+        {
+            problem = Lang.T("Draw the internal line inside a piece.");
+            return null;
+        }
+        for (int i = 0; i + 1 < points.Count; i++)
+        {
+            if (Vector2.Distance(points[i].Position, points[i + 1].Position) < 0.02f)
+            {
+                problem = Lang.T("The internal line has a segment that is too short.");
+                return null;
+            }
+        }
+        var lineShape = new InternalLine { Points = points.Select(p => p.Clone()).ToList() };
+        var polyline = Outline.FlattenInternalLine(lineShape);
+        var outer = Outline.Flatten(piece);
+        var holes = Outline.FlattenHoles(piece);
+        bool OnCloth(Vector2 p)
+        {
+            if (Outline.Contains(piece, p))
+                return true;
+            if (holes.Any(h => Outline.Contains(h, p)))
+                return false;
+            if (Outline.DistanceToPolyline(p, outer, true) <= 0.05f)
+                return true;
+            return holes.Any(h => Outline.DistanceToPolyline(p, h, true) <= 0.05f);
+        }
+        if (polyline.Count < 2 || polyline.Any(p => !OnCloth(p)))
+        {
+            problem = Lang.T("Draw the internal line inside the cloth of one piece.");
+            return null;
+        }
+        for (int i = 0; i + 1 < polyline.Count; i++)
+        {
+            var mid = (polyline[i] + polyline[i + 1]) / 2;
+            if (!OnCloth(mid))
+            {
+                problem = Lang.T("Draw the internal line inside the cloth of one piece.");
+                return null;
+            }
+        }
+        for (int i = 0; i < polyline.Count - 1; i++)
+        {
+            for (int j = i + 2; j < polyline.Count - 1; j++)
+            {
+                if (SegmentsCross(polyline[i], polyline[i + 1], polyline[j], polyline[j + 1]))
+                {
+                    problem = Lang.T("The internal line must not cross itself.");
+                    return null;
+                }
+            }
+            foreach (var existing in piece.InternalLines)
+            {
+                var other = Outline.FlattenInternalLine(existing);
+                for (int j = 0; j + 1 < other.Count; j++)
+                {
+                    if (SegmentsCross(polyline[i], polyline[i + 1], other[j], other[j + 1]))
+                    {
+                        problem = Lang.T("Internal lines must not cross each other.");
+                        return null;
+                    }
+                }
+            }
+        }
+        InternalLine? line = null;
+        History.Execute(Lang.T("Add internal line"), doc =>
+        {
+            var targetPiece = doc.FindPiece(pieceId);
+            if (targetPiece == null)
+                return;
+            line = new InternalLine
+            {
+                Points = points.Select(p => p.Clone()).ToList(),
+            };
+            targetPiece.InternalLines.Add(line);
+        });
+        if (line != null)
+            SelectInternalLine(pieceId, line.Id);
+        return line;
+    }
+
+    public void DeleteInternalLine(string pieceId, string lineId)
+    {
+        var piece = Document.FindPiece(pieceId);
+        if (piece?.FindInternalLine(lineId) == null)
+            return;
+        History.Execute(Lang.T("Delete internal line"), doc =>
+        {
+            var target = doc.FindPiece(pieceId);
+            if (target == null)
+                return;
+            target.InternalLines.RemoveAll(l => l.Id == lineId);
+            foreach (var garment in doc.Garments)
+            {
+                garment.Seams.RemoveAll(s =>
+                    (s.A.PieceId == pieceId && s.A.LineId == lineId)
+                    || (s.B.PieceId == pieceId && s.B.LineId == lineId));
+            }
+        });
+        SelectedInternalLine = null;
+        SelectionChanged?.Invoke();
+    }
+
     public void DeleteSelection()
     {
         if (SelectedColliderId is { } colliderId)
@@ -781,6 +933,11 @@ public sealed class Workspace
                 foreach (var g in doc.Garments)
                     g.Seams.RemoveAll(s => s.Id == id);
             });
+            return;
+        }
+        if (SelectedInternalLine is { } selectedLine)
+        {
+            DeleteInternalLine(selectedLine.PieceId, selectedLine.LineId);
             return;
         }
         if (SelectedPoint is { } point)
@@ -1240,6 +1397,9 @@ public sealed class Workspace
             var garment = doc.GarmentOfPiece(targetId)!;
             BreakLinks(garment, new[] { targetId });
             var target = garment.FindPiece(targetId)!;
+            target.InternalLines.Clear();
+            garment.Seams.RemoveAll(s =>
+                (s.A.PieceId == targetId && s.A.IsLine) || (s.B.PieceId == targetId && s.B.IsLine));
             var offsets = new Dictionary<string, Vector2>();
             foreach (var cutterId in cutterIds)
             {
@@ -1432,6 +1592,7 @@ public sealed class Workspace
             var old = piece.Clone();
             piece.Points = result.Points;
             piece.Holes = result.Holes;
+            piece.InternalLines.Clear();
             Place(old, piece);
             var bands = new List<PatternPiece>();
             foreach (var shape in result.Bands)
@@ -1465,11 +1626,16 @@ public sealed class Workspace
         }
 
         // Seams follow their edges. Where one side of a seam is now in several parts, the other side is split to
-        // match (unless it already was, at nearly the same place) and each pair of parts is sewn.
+        // match (unless it already was, at nearly the same place) and each pair of parts is sewn. Seams that use an
+        // internal line of a piece the band was cut from cannot be followed and are dropped.
+        var affected = chosen.Keys.ToHashSet();
         var seams = new List<Seam>();
         var sewn = new List<(EdgePart A, EdgePart B, bool Reversed, string Id)>();
         foreach (var seam in garment.Seams)
         {
+            if ((seam.A.IsLine || seam.B.IsLine)
+                && (affected.Contains(seam.A.PieceId) || affected.Contains(seam.B.PieceId)))
+                continue;
             if (!parts.TryGetValue((seam.A.PieceId, seam.A.Edge), out var a) || !parts.TryGetValue((seam.B.PieceId, seam.B.Edge), out var b) || ReferenceEquals(a, b))
             {
                 seams.Add(seam);
@@ -1862,6 +2028,13 @@ public sealed class Workspace
 
     private static float Cross2(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
 
+    private static bool SegmentsCross(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+    {
+        float d1 = Cross2(b - a, c - a), d2 = Cross2(b - a, d - a);
+        float d3 = Cross2(d - c, a - c), d4 = Cross2(d - c, b - c);
+        return d1 * d2 < 0 && d3 * d4 < 0;
+    }
+
     /// <summary>The pieces a cut made: the resulting pieces, how many pieces the line divided, and why it did nothing.</summary>
     public sealed record CutOutcome(List<PatternPiece> Pieces, int SourcePieces, string? Problem);
 
@@ -1879,6 +2052,7 @@ public sealed class Workspace
     {
         target.Points = shape.Outline.Select(p => p.Clone()).ToList();
         target.Holes = shape.Holes.Select(h => h.Select(p => p.Clone()).ToList()).ToList();
+        target.InternalLines.Clear();
         Place(old, target);
         target.ClearDrape();
         target.ClearPins();
@@ -1897,9 +2071,15 @@ public sealed class Workspace
     {
         if (!plans.ContainsKey(edge.PieceId))
         {
-            mapped = new EdgeRef(edge.PieceId, edge.Edge);
+            mapped = edge.Clone();
             flipped = false;
             return true;
+        }
+        if (edge.IsLine)
+        {
+            mapped = new EdgeRef();
+            flipped = false;
+            return false;
         }
         if (mappings.TryGetValue((edge.PieceId, edge.Edge), out var found))
         {
@@ -2278,6 +2458,11 @@ public sealed class Workspace
             }).ToList();
         mirror.Points = MirrorLoop(source.Points, maxX);
         mirror.Holes = source.Holes.Select(hole => MirrorLoop(hole, maxX)).ToList();
+        mirror.InternalLines = source.InternalLines.Select(line => new InternalLine
+        {
+            Id = line.Id,
+            Points = MirrorLoop(line.Points, maxX),
+        }).ToList();
         mirror.Origin = new Vector2(2 * axisX - source.Origin.X - maxX, source.Origin.Y);
         mirror.ClearDrape();
     }
@@ -2454,6 +2639,8 @@ public sealed class Workspace
                     }).ToList();
                     piece.Points = Mirror(piece.Points);
                     piece.Holes = piece.Holes.Select(Mirror).ToList();
+                    foreach (var line in piece.InternalLines)
+                        line.Points = Mirror(line.Points);
                     // Edge k of a loop of n (from its point k) became its edge n-1-k and now runs the other way, so a
                     // seam to an edge that was not mirrored has to swap which ends it pairs up.
                     int Mirrored(int edge)
@@ -2464,9 +2651,9 @@ public sealed class Workspace
                     foreach (var seam in garment.Seams)
                     {
                         bool a = seam.A.PieceId == piece.Id, b = seam.B.PieceId == piece.Id;
-                        if (a)
+                        if (a && !seam.A.IsLine)
                             seam.A.Edge = Mirrored(seam.A.Edge);
-                        if (b)
+                        if (b && !seam.B.IsLine)
                             seam.B.Edge = Mirrored(seam.B.Edge);
                         if (a != b)
                             seam.Reversed = !seam.Reversed;
@@ -2502,6 +2689,15 @@ public sealed class Workspace
                     point.Position = Turn(point.Position);
                     if (point.Curve is { } c)
                         point.Curve = Turn(c);
+                }
+                foreach (var line in piece.InternalLines)
+                {
+                    foreach (var point in line.Points)
+                    {
+                        point.Position = Turn(point.Position);
+                        if (point.Curve is { } c)
+                            point.Curve = Turn(c);
+                    }
                 }
                 piece.ClearDrape();
             }
@@ -2748,11 +2944,22 @@ public sealed class Workspace
     public List<Seam> AddSeams(IReadOnlyList<(EdgeRef A, EdgeRef B, bool Reversed)> pairs)
     {
         var valid = new List<(EdgeRef A, EdgeRef B, bool Reversed)>();
-        var seen = new HashSet<(string, int, string, int)>();
-        static (string, int, string, int) Key(EdgeRef a, EdgeRef b)
-            => string.CompareOrdinal(a.PieceId, b.PieceId) <= 0
-                ? (a.PieceId, a.Edge, b.PieceId, b.Edge)
-                : (b.PieceId, b.Edge, a.PieceId, a.Edge);
+        var seen = new HashSet<string>();
+        static string EndKey(EdgeRef end)
+            => end.PieceId + "|" + (end.IsLine ? "line:" + end.LineId : "edge:" + end.Edge);
+        static string Key(EdgeRef a, EdgeRef b)
+            => string.CompareOrdinal(EndKey(a), EndKey(b)) <= 0
+                ? EndKey(a) + "||" + EndKey(b)
+                : EndKey(b) + "||" + EndKey(a);
+        static bool ValidEnd(PatternPiece piece, EdgeRef end)
+            => end.IsLine
+                ? piece.FindInternalLine(end.LineId) is { Points.Count: >= 2 }
+                : end.Edge >= 0 && end.Edge < piece.EdgeCount;
+        static bool SameEnd(EdgeRef a, EdgeRef b)
+            => a.PieceId == b.PieceId
+               && (a.IsLine ? b.IsLine && a.LineId == b.LineId : !b.IsLine && a.Edge == b.Edge);
+        static bool Matches(EdgeRef side, EdgeRef target)
+            => target.IsLine ? side.MatchesLine(target.PieceId, target.LineId!) : side.Matches(target.PieceId, target.Edge);
         foreach (var pair in pairs)
         {
             var a = pair.A;
@@ -2760,17 +2967,16 @@ public sealed class Workspace
             var garment = Document.GarmentOfPiece(a.PieceId);
             var pa = garment?.FindPiece(a.PieceId);
             var pb = garment?.FindPiece(b.PieceId);
-            if (garment == null || pa == null || pb == null
-                || a.Edge < 0 || a.Edge >= pa.EdgeCount || b.Edge < 0 || b.Edge >= pb.EdgeCount)
+            if (garment == null || pa == null || pb == null || !ValidEnd(pa, a) || !ValidEnd(pb, b))
                 continue;
-            if (a.PieceId == b.PieceId && a.Edge == b.Edge)
+            if (SameEnd(a, b))
                 continue;
             var key = Key(a, b);
             if (!seen.Add(key))
                 continue;
             bool exists = garment.Seams.Any(s =>
-                (s.A.Matches(a.PieceId, a.Edge) && s.B.Matches(b.PieceId, b.Edge))
-                || (s.A.Matches(b.PieceId, b.Edge) && s.B.Matches(a.PieceId, a.Edge)));
+                (Matches(s.A, a) && Matches(s.B, b))
+                || (Matches(s.A, b) && Matches(s.B, a)));
             if (!exists)
                 valid.Add(pair);
         }
