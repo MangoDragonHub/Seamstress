@@ -330,6 +330,10 @@ public class DocumentTests
         doc.Garments[0].Thickness = 12.5f;
         doc.Garments[1].SimulateWithOthers = true;
         doc.Materials[0].Texture = "/tmp/some/fabric.png";
+        doc.Materials[0].NormalTexture = "/tmp/some/fabric-normal.png";
+        doc.Materials[0].RoughnessTexture = "/tmp/some/fabric-roughness.png";
+        doc.Materials[0].MetallicTexture = "/tmp/some/fabric-metallic.png";
+        doc.Materials[0].OpacityTexture = "/tmp/some/fabric-opacity.png";
         var mesh = ws.MeshFor(doc.Garments[1]).Pieces[0];
         doc.Garments[1].Pieces[0].Drape = Mesher.Arrange(doc.Garments[1].Pieces[0], mesh).SelectMany(p => new[] { p.X, p.Y, p.Z }).ToArray();
         doc.Garments[1].Pieces[0].DrapeKey = mesh.Key;
@@ -349,7 +353,37 @@ public class DocumentTests
         Assert.Equal(mesh.Key, loaded.Garments[1].Pieces[0].DrapeKey);
         Assert.Equal(new[] { 0, 3, 7 }, loaded.Garments[1].Pieces[0].Pins.OrderBy(i => i));
         Assert.Equal(mesh.Key, loaded.Garments[1].Pieces[0].PinKey);
+        Assert.Equal("/tmp/some/fabric-normal.png", loaded.Materials[0].NormalTexture);
+        Assert.Equal("/tmp/some/fabric-roughness.png", loaded.Materials[0].RoughnessTexture);
+        Assert.Equal("/tmp/some/fabric-metallic.png", loaded.Materials[0].MetallicTexture);
+        Assert.Equal("/tmp/some/fabric-opacity.png", loaded.Materials[0].OpacityTexture);
         Assert.Contains("\"at\": [", json);
+    }
+
+    [Fact]
+    public void MaterialMapsAreUndoable()
+    {
+        var ws = new Workspace();
+        ws.AddTemplate("T-Shirt");
+        ws.SelectPiece(ws.Document.Garments[0].Pieces[0].Id);
+
+        ws.SetMaterialMap("normal", "/tmp/normal.png");
+        ws.SetMaterialMap("roughness", "/tmp/roughness.png");
+        ws.SetMaterialMap("metallic", "/tmp/metallic.png");
+        ws.SetMaterialMap("opacity", "/tmp/opacity.png");
+        var material = ws.Document.Materials[0];
+        Assert.Equal("/tmp/normal.png", material.NormalTexture);
+        Assert.Equal("/tmp/roughness.png", material.RoughnessTexture);
+        Assert.Equal("/tmp/metallic.png", material.MetallicTexture);
+        Assert.Equal("/tmp/opacity.png", material.OpacityTexture);
+
+        ws.History.Undo();
+        Assert.Null(ws.Document.Materials[0].OpacityTexture);
+        ws.History.Redo();
+        Assert.Equal("/tmp/opacity.png", ws.Document.Materials[0].OpacityTexture);
+
+        ws.SetMaterialMap("normal", "");
+        Assert.Null(ws.Document.Materials[0].NormalTexture);
     }
 
     [Fact]

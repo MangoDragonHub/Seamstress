@@ -99,6 +99,51 @@ public class ExportTests : IDisposable
     }
 
     [Fact]
+    public void ObjWritesOptionalPbrMaps()
+    {
+        string normal = Path.Combine(_folder, "src", "normal.png");
+        string roughness = Path.Combine(_folder, "src", "roughness.png");
+        string metallic = Path.Combine(_folder, "src", "metallic.png");
+        string opacity = Path.Combine(_folder, "src", "opacity.png");
+        PngWriter.WriteChecker(normal, 32, 2);
+        PngWriter.WriteChecker(roughness, 32, 2);
+        PngWriter.WriteChecker(metallic, 32, 2);
+        PngWriter.WriteRgba(opacity, 2, 2, new byte[] { 255, 255, 255, 128, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 128 });
+        var material = _ws.Document.Materials[0];
+        material.NormalTexture = normal;
+        material.RoughnessTexture = roughness;
+        material.MetallicTexture = metallic;
+        material.OpacityTexture = opacity;
+
+        ObjExporter.Export(Scene(), Path.Combine(_folder, "mapped.obj"));
+        string mtl = File.ReadAllText(Path.Combine(_folder, "mapped.mtl"));
+        Assert.Contains("map_Bump -s 2 2 1 normal.png", mtl);
+        Assert.Contains("map_Pr -s 2 2 1 roughness.png", mtl);
+        Assert.Contains("map_Pm -s 2 2 1 metallic.png", mtl);
+        Assert.Contains("map_d -s 2 2 1 opacity.png", mtl);
+        foreach (string name in new[] { "normal.png", "roughness.png", "metallic.png", "opacity.png" })
+            Assert.True(File.Exists(Path.Combine(_folder, name)));
+    }
+
+    [Fact]
+    public void GlbContainsNormalTexture()
+    {
+        string normal = Path.Combine(_folder, "src", "normal.png");
+        PngWriter.WriteChecker(normal, 32, 2);
+        _ws.Document.Materials[0].NormalTexture = normal;
+
+        string path = Path.Combine(_folder, "normal.glb");
+        GltfExporter.Export(Scene(), path);
+        var bytes = File.ReadAllBytes(path);
+        int jsonLength = BitConverter.ToInt32(bytes, 12);
+        using var json = JsonDocument.Parse(Encoding.UTF8.GetString(bytes, 20, jsonLength));
+        var material = json.RootElement.GetProperty("materials")[0];
+        int index = material.GetProperty("normalTexture").GetProperty("index").GetInt32();
+        Assert.Equal(index, json.RootElement.GetProperty("textures")[index].GetProperty("source").GetInt32());
+        Assert.Equal(2, json.RootElement.GetProperty("images").GetArrayLength());
+    }
+
+    [Fact]
     public void GlbIsWellFormed()
     {
         var scene = Scene();
@@ -213,6 +258,22 @@ public class ExportTests : IDisposable
         // The file ends with the version, 120 zero bytes and the 16-byte footer magic.
         Assert.Equal(0xf8, data[^16]);
         Assert.Equal(7400u, BitConverter.ToUInt32(data, data.Length - 16 - 120 - 4));
+    }
+
+    [Fact]
+    public void FbxAddsNormalMapTexture()
+    {
+        string normal = Path.Combine(_folder, "src", "normal.png");
+        PngWriter.WriteChecker(normal, 32, 2);
+        _ws.Document.Materials[0].NormalTexture = normal;
+
+        string path = Path.Combine(_folder, "normal.fbx");
+        FbxExporter.Export(Scene(), path);
+        var data = File.ReadAllBytes(path);
+        var counts = ReadFbx(data, out _);
+        Assert.Equal(2, counts["Texture"]);
+        Assert.Equal(2, counts["Video"]);
+        Assert.Equal(2 * 3 + 2 + 2, counts["C"]);
     }
 
     [Fact]

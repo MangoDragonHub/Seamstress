@@ -119,6 +119,14 @@ public static class GarmentFile
                 w.WriteString("color", m.Color);
                 if (m.Texture != null)
                     w.WriteString("texture", Relativize(m.Texture, baseFolder));
+                if (m.NormalTexture != null)
+                    w.WriteString("normalTexture", Relativize(m.NormalTexture, baseFolder));
+                if (m.RoughnessTexture != null)
+                    w.WriteString("roughnessTexture", Relativize(m.RoughnessTexture, baseFolder));
+                if (m.MetallicTexture != null)
+                    w.WriteString("metallicTexture", Relativize(m.MetallicTexture, baseFolder));
+                if (m.OpacityTexture != null)
+                    w.WriteString("opacityTexture", Relativize(m.OpacityTexture, baseFolder));
                 w.WriteNumber("repeat", m.Repeat);
                 w.WriteNumber("roughness", m.Roughness);
                 w.WriteNumber("metallic", m.Metallic);
@@ -365,6 +373,10 @@ public static class GarmentFile
             material.Name = Str(m, "name") ?? material.Name;
             material.Color = Str(m, "color") ?? material.Color;
             material.Texture = Resolve(Str(m, "texture"), baseFolder);
+            material.NormalTexture = Resolve(Str(m, "normalTexture"), baseFolder);
+            material.RoughnessTexture = Resolve(Str(m, "roughnessTexture"), baseFolder);
+            material.MetallicTexture = Resolve(Str(m, "metallicTexture"), baseFolder);
+            material.OpacityTexture = Resolve(Str(m, "opacityTexture"), baseFolder);
             material.Repeat = Num(m, "repeat", material.Repeat);
             material.Roughness = Num(m, "roughness", material.Roughness);
             material.Metallic = Num(m, "metallic", material.Metallic);

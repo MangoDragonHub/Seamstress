@@ -53,7 +53,8 @@ Marvelous Designer.
   *Subdivide* halves the mesh spacing for finer detail at the cost of faces and simulation time,
   and each garment can be meshed as triangles or as quads.
 - **UVs and materials** – a UV layout view, texel density per piece, a checker preview in 3D, colour and
-  texture per material.
+  texture per material, plus optional normal, roughness, metallic and opacity maps that preview in 3D and
+  travel into the engine exports that can represent them.
 - **Files** – projects are readable JSON (`*.garment.json`, see [samples](samples)).
 - **Export** – OBJ, glTF 2.0 (`.glb` / `.gltf`), FBX (binary 7.4, written from scratch — no Autodesk SDK),
   engine-ready bundles for **Unity** (2020.1+), **Godot 4**, **O3DE** and, experimentally, **Unreal Engine 5**,

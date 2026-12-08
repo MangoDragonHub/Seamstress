@@ -13,10 +13,18 @@ internal static class EngineMaterialManifest
         foreach (var material in scene.Materials())
         {
             var (r, g, b) = ExportScene.ParseColor(material.Color);
+            MaterialTextures maps = textures.MapsByMaterial.TryGetValue(material, out var found)
+                ? found : new MaterialTextures();
             materials.Add(new JsonObject
             {
                 ["name"] = JsonValue.Create(names[material]),
-                ["texture"] = JsonValue.Create(textures.ByMaterial.TryGetValue(material, out string? relative) ? relative : ""),
+                ["texture"] = JsonValue.Create(maps.Base ?? ""),
+                ["normalTexture"] = JsonValue.Create(maps.Normal ?? ""),
+                ["roughnessTexture"] = JsonValue.Create(maps.Roughness ?? ""),
+                ["metallicTexture"] = JsonValue.Create(maps.Metallic ?? ""),
+                ["opacityTexture"] = JsonValue.Create(maps.Opacity ?? ""),
+                ["opacityChannel"] = JsonValue.Create(maps.OpacityHasAlpha ? "A" : "R"),
+                ["baseAlpha"] = JsonValue.Create(maps.BaseHasAlpha),
                 ["repeat"] = JsonValue.Create(material.Repeat),
                 ["opacity"] = JsonValue.Create(material.Opacity),
                 ["metallic"] = JsonValue.Create(material.Metallic),

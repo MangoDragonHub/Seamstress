@@ -3640,12 +3640,30 @@ public sealed class Workspace
         History.Execute(Lang.T("Change colour"), doc => EditableMaterial(doc, ids)!.Color = color, "material:color:" + current.Id);
     }
 
-    public void SetMaterialTexture(string? path)
+    public void SetMaterialTexture(string? path) => SetMaterialMap("base", path);
+
+    /// <summary>Sets or clears one of the material's texture maps: base, normal, roughness, metallic or opacity.</summary>
+    public void SetMaterialMap(string kind, string? path)
     {
-        var ids = SelectedPieces.ToHashSet();
-        if (EditableMaterial(Document, ids) == null)
+        kind = kind.ToLowerInvariant();
+        if (kind is not ("base" or "normal" or "roughness" or "metallic" or "opacity"))
             return;
-        History.Execute(path == null ? Lang.T("Remove texture") : Lang.T("Set texture"), doc => EditableMaterial(doc, ids)!.Texture = path);
+        var ids = SelectedPieces.ToHashSet();
+        if (EditableMaterial(Document, ids) is not { } current)
+            return;
+        path = string.IsNullOrEmpty(path) ? null : path;
+        History.Execute(path == null ? Lang.T("Remove texture") : Lang.T("Set texture"), doc =>
+        {
+            var material = EditableMaterial(doc, ids)!;
+            switch (kind)
+            {
+                case "base": material.Texture = path; break;
+                case "normal": material.NormalTexture = path; break;
+                case "roughness": material.RoughnessTexture = path; break;
+                case "metallic": material.MetallicTexture = path; break;
+                case "opacity": material.OpacityTexture = path; break;
+            }
+        }, "material:" + kind + ":" + current.Id);
     }
 
     public void RenameMaterial(string name)

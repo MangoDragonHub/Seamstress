@@ -637,7 +637,22 @@ public sealed class FabricMaterial
     /// <summary>Absolute path of the base colour texture, or null.</summary>
     public string? Texture { get; set; }
 
-    /// <summary>How many times the texture repeats across the UV square.</summary>
+    /// <summary>Absolute path of the normal map, or null.</summary>
+    public string? NormalTexture { get; set; }
+
+    /// <summary>Absolute path of the roughness map, or null.</summary>
+    public string? RoughnessTexture { get; set; }
+
+    /// <summary>Absolute path of the metallic map, or null.</summary>
+    public string? MetallicTexture { get; set; }
+
+    /// <summary>
+    /// Absolute path of the opacity map, or null. Its value multiplies the material opacity and the base texture's
+    /// own alpha, so an already transparent diffuse texture stays transparent.
+    /// </summary>
+    public string? OpacityTexture { get; set; }
+
+    /// <summary>How many times the textures repeat across the UV square.</summary>
     public float Repeat { get; set; } = 1f;
 
     public float Roughness { get; set; } = 0.8f;

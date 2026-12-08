@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -11,7 +12,7 @@ Pane {
     function tr(text) { App.languageRevision; return App.tr(text) }
     property var sel: ({ kind: "none", count: 0, presets: [], materials: [], simulation: {} })
     signal pickColor(string current)
-    signal pickTexture()
+    signal pickTexture(string kind)
 
     // Values are stored metric; with imperial units they are converted for display and converted back when edited.
     readonly property bool imperial: App.imperial
@@ -142,6 +143,31 @@ Pane {
         Layout.fillWidth: true
         Label { text: parent.label; Layout.preferredWidth: 118; opacity: 0.85 }
         Label { text: parent.value; Layout.fillWidth: true; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight }
+    }
+
+    // One optional PBR map: filename, browse button and clear button.
+    component TextureRow: RowLayout {
+        id: textureRow
+        property string label: ""
+        property string kind: ""
+        property var entry: null
+        Layout.fillWidth: true
+        spacing: 6
+        Label { text: textureRow.label; Layout.preferredWidth: 118; elide: Text.ElideRight; opacity: 0.85 }
+        Label {
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            text: textureRow.entry && textureRow.entry.name !== ""
+                ? (textureRow.entry.missing ? "⚠ " + root.tr("missing:") + " " : "") + textureRow.entry.name : root.tr("None")
+            opacity: textureRow.entry && textureRow.entry.name !== "" ? 1 : 0.5
+            color: textureRow.entry && textureRow.entry.missing ? App.themeWarningText : palette.windowText
+        }
+        Button { text: "…"; implicitWidth: 30; implicitHeight: 24; onClicked: root.pickTexture(textureRow.kind) }
+        Button {
+            text: "✕"; implicitWidth: 26; implicitHeight: 24
+            enabled: textureRow.entry ? textureRow.entry.name !== "" : false
+            onClicked: App.setMaterialMap(textureRow.kind, "")
+        }
     }
 
     ScrollView {
@@ -683,7 +709,7 @@ Pane {
                         opacity: root.sel.material && root.sel.material.textureName !== "" ? 1 : 0.5
                         color: root.sel.material && root.sel.material.textureMissing ? App.themeWarningText : palette.windowText
                     }
-                    Button { text: "…"; implicitWidth: 30; implicitHeight: 24; onClicked: root.pickTexture() }
+                    Button { text: "…"; implicitWidth: 30; implicitHeight: 24; onClicked: root.pickTexture("base") }
                     Button {
                         text: "✕"; implicitWidth: 26; implicitHeight: 24
                         enabled: root.sel.material ? root.sel.material.textureName !== "" : false
@@ -691,6 +717,10 @@ Pane {
                     }
                 }
                 SliderRow { label: tr("Texture repeat"); from: 0.25; to: 20; stepSize: 0.25; decimals: 2; suffix: "×"; value: root.sel.material ? root.sel.material.repeat : 1; onEdited: (v) => App.setMaterialValue("repeat", v) }
+                TextureRow { label: tr("Normal map"); kind: "normal"; entry: root.sel.material ? root.sel.material.maps.normal : null }
+                TextureRow { label: tr("Roughness map"); kind: "roughness"; entry: root.sel.material ? root.sel.material.maps.roughness : null }
+                TextureRow { label: tr("Metallic map"); kind: "metallic"; entry: root.sel.material ? root.sel.material.maps.metallic : null }
+                TextureRow { label: tr("Opacity map"); kind: "opacity"; entry: root.sel.material ? root.sel.material.maps.opacity : null }
                 SliderRow { label: tr("Roughness"); from: 0; to: 1; stepSize: 0.01; decimals: 2; value: root.sel.material ? root.sel.material.roughness : 0.8; onEdited: (v) => App.setMaterialValue("roughness", v) }
                 SliderRow { label: tr("Metallic"); from: 0; to: 1; stepSize: 0.01; decimals: 2; value: root.sel.material ? root.sel.material.metallic : 0; onEdited: (v) => App.setMaterialValue("metallic", v) }
                 SliderRow { label: tr("Opacity"); from: 0; to: 1; stepSize: 0.01; decimals: 2; value: root.sel.material ? root.sel.material.opacity : 1; onEdited: (v) => App.setMaterialValue("opacity", v) }

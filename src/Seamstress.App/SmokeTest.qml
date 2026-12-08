@@ -103,6 +103,8 @@ QtObject {
         check("physics edited", selection().physics.bend === 77 && selection().physics.preset === "Custom")
         App.setMaterialColor("#ff8800")
         check("colour changed", selection().material.color === "#ff8800")
+        check("material maps available", selection().material.maps !== undefined
+              && selection().material.maps.normal.name === "" && selection().material.maps.opacity.missing === false)
         const faces = selection().garment.faces
         App.setParticleDistance(1)
         check("more faces at smaller particle distance", selection().garment.faces > faces * 2)

@@ -140,7 +140,9 @@ Item {
         }
         for (const m of wanted) {
             const row = { pid: m.id, meshUrl: m.source, tint: m.color, tex: m.texture, rep: m.repeat,
-                          rough: m.roughness, metal: m.metallic, alpha: m.opacity, sel: m.selected }
+                          rough: m.roughness, metal: m.metallic, alpha: m.opacity, sel: m.selected,
+                          normalTex: m.normalMap, roughTex: m.roughnessMap, metalTex: m.metallicMap,
+                          opacityTex: m.opacityMap, baseAlpha: m.baseAlpha, opacityAlpha: m.opacityAlpha }
             let found = false
             for (let i = 0; i < pieceModel.count; i++) {
                 if (pieceModel.get(i).pid === m.id) {
@@ -368,8 +370,15 @@ Item {
                 required property real metal
                 required property real alpha
                 required property bool sel
+                required property string normalTex
+                required property string roughTex
+                required property string metalTex
+                required property string opacityTex
+                required property bool baseAlpha
+                required property bool opacityAlpha
                 readonly property bool checker: root.displayMode === "checker"
                 readonly property bool textured: checker || tex !== ""
+                readonly property bool sharp: !checker
 
                 source: meshUrl
                 pickable: true
@@ -378,10 +387,17 @@ Item {
                     id: fabric
                     baseColor: pieceItem.checker ? "#ffffff" : (pieceItem.tex !== "" ? "#ffffff" : pieceItem.tint)
                     baseColorMap: pieceItem.textured ? fabricTexture : null
-                    roughness: pieceItem.rough
-                    metalness: pieceItem.metal
+                    normalMap: pieceItem.sharp && pieceItem.normalTex !== "" ? normalTexture : null
+                    roughnessMap: pieceItem.sharp && pieceItem.roughTex !== "" ? roughnessTexture : null
+                    metalnessMap: pieceItem.sharp && pieceItem.metalTex !== "" ? metallicTexture : null
+                    opacityMap: pieceItem.sharp && pieceItem.opacityTex !== "" ? opacityTexture : null
+                    opacityChannel: pieceItem.opacityAlpha ? Material.A : Material.R
+                    roughness: pieceItem.roughTex !== "" ? 1 : pieceItem.rough
+                    metalness: pieceItem.metalTex !== "" ? 1 : pieceItem.metal
                     opacity: pieceItem.alpha
-                    alphaMode: pieceItem.alpha < 0.999 ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
+                    alphaMode: pieceItem.alpha < 0.999 || pieceItem.baseAlpha
+                               || (pieceItem.sharp && pieceItem.opacityTex !== "")
+                        ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
                     cullMode: Material.NoCulling
                     emissiveFactor: pieceItem.sel ? Qt.vector3d(0.16, 0.12, 0.02) : Qt.vector3d(0, 0, 0)
                 }
@@ -407,6 +423,46 @@ Item {
                 Texture {
                     id: fabricTexture
                     source: pieceItem.checker ? App.checkerTexture : pieceItem.tex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: normalTexture
+                    source: pieceItem.normalTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: roughnessTexture
+                    source: pieceItem.roughTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: metallicTexture
+                    source: pieceItem.metalTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: opacityTexture
+                    source: pieceItem.opacityTex
                     scaleU: pieceItem.rep
                     scaleV: pieceItem.rep
                     tilingModeHorizontal: Texture.Repeat

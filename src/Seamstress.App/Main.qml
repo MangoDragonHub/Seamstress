@@ -632,7 +632,7 @@ ApplicationWindow {
                 SplitView.preferredWidth: 330
                 SplitView.minimumWidth: 260
                 onPickColor: (current) => { colorDialog.selectedColor = current; colorDialog.open() }
-                onPickTexture: textureDialog.open()
+                onPickTexture: (kind) => { textureDialog.materialMap = kind; textureDialog.open() }
             }
         }
 
@@ -697,10 +697,11 @@ ApplicationWindow {
     }
     FileDialog {
         id: textureDialog
+        property string materialMap: "base"
         title: tr("Choose Texture")
         nameFilters: [tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)", tr("All files") + " (*)"]
         currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
-        onAccepted: App.setMaterialTexture(selectedFile)
+        onAccepted: App.setMaterialMap(textureDialog.materialMap, selectedFile)
     }
     FileDialog {
         id: referenceDialog

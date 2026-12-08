@@ -241,6 +241,12 @@ namespace Seamstress.EditorTools
                         : material.HasProperty("_Color") ? material.GetColor("_Color") : Color.white;
             Texture texture = material.HasProperty("_BaseMap") ? material.GetTexture("_BaseMap")
                             : material.HasProperty("_MainTex") ? material.GetTexture("_MainTex") : null;
+            Texture normalTexture = null;
+            Texture metallicTexture = null;
+            Texture roughnessTexture = null;
+            Texture opacityTexture = null;
+            bool baseAlpha = false;
+            string opacityChannel = "R";
             Vector2 scale = Vector2.one;
             if (material.HasProperty("_BaseMap"))
                 scale = material.GetTextureScale("_BaseMap");
@@ -255,14 +261,24 @@ namespace Seamstress.EditorTools
                 color = new Color(entry.r, entry.g, entry.b, entry.opacity);
                 texture = null;
                 if (!string.IsNullOrEmpty(entry.texture))
-                    texture = AssetDatabase.LoadAssetAtPath<Texture2D>((bundleFolder + "/" + entry.texture).Replace('\\', '/'));
+                    texture = LoadTexture(bundleFolder, entry.texture);
+                if (!string.IsNullOrEmpty(entry.normalTexture))
+                    normalTexture = LoadTexture(bundleFolder, entry.normalTexture);
+                if (!string.IsNullOrEmpty(entry.metallicTexture))
+                    metallicTexture = LoadTexture(bundleFolder, entry.metallicTexture);
+                if (!string.IsNullOrEmpty(entry.roughnessTexture))
+                    roughnessTexture = LoadTexture(bundleFolder, entry.roughnessTexture);
+                if (!string.IsNullOrEmpty(entry.opacityTexture))
+                    opacityTexture = LoadTexture(bundleFolder, entry.opacityTexture);
+                baseAlpha = entry.baseAlpha;
+                opacityChannel = entry.opacityChannel;
                 float repeat = entry.repeat <= 0.0001f ? 1f : entry.repeat;
                 scale = new Vector2(repeat, repeat);
                 metallic = entry.metallic;
                 smoothness = 1f - entry.roughness;
             }
 
-            bool transparent = color.a < 0.999f;
+            bool transparent = color.a < 0.999f || opacityTexture != null || baseAlpha;
 
             RenderPipelineAsset pipeline = GraphicsSettings.currentRenderPipeline;
             if (pipeline == null)
@@ -273,8 +289,13 @@ namespace Seamstress.EditorTools
                 material.shader = shader;
                 SetColor(material, "_Color", color);
                 SetTexture(material, "_MainTex", texture, scale);
-                SetFloat(material, "_Metallic", metallic);
-                SetFloat(material, "_Glossiness", smoothness);
+                SetTexture(material, "_NormalMap", normalTexture, scale);
+                SetTexture(material, "_MetallicMap", metallicTexture, scale);
+                SetTexture(material, "_RoughnessMap", roughnessTexture, scale);
+                SetTexture(material, "_OpacityMap", opacityTexture, scale);
+                SetFloat(material, "_Metallic", metallicTexture != null ? 1f : metallic);
+                SetFloat(material, "_Glossiness", roughnessTexture != null ? 0f : smoothness);
+                SetFloat(material, "_OpacityMapChannel", opacityChannel == "A" ? 3f : 0f);
                 material.renderQueue = -1;
             }
             else if (pipeline.GetType().Name.IndexOf("HDRenderPipeline", StringComparison.Ordinal) >= 0)
@@ -285,6 +306,7 @@ namespace Seamstress.EditorTools
                 material.shader = shader;
                 SetColor(material, "_BaseColor", color);
                 SetTexture(material, "_BaseColorMap", texture, scale);
+                SetTexture(material, "_NormalMap", normalTexture, scale);
                 SetFloat(material, "_Metallic", metallic);
                 SetFloat(material, "_Smoothness", smoothness);
                 SetFloat(material, "_DoubleSidedEnable", 1f);
@@ -313,6 +335,11 @@ namespace Seamstress.EditorTools
                 material.shader = shader;
                 SetColor(material, "_BaseColor", color);
                 SetTexture(material, "_BaseMap", texture, scale);
+                SetTexture(material, "_BumpMap", normalTexture, scale);
+                if (normalTexture != null)
+                    material.EnableKeyword("_NORMALMAP");
+                else
+                    material.DisableKeyword("_NORMALMAP");
                 SetFloat(material, "_Metallic", metallic);
                 SetFloat(material, "_Smoothness", smoothness);
                 SetFloat(material, "_Cull", 0f);
@@ -360,6 +387,11 @@ namespace Seamstress.EditorTools
             material.SetTextureScale(property, scale);
         }
 
+        private static Texture2D LoadTexture(string bundleFolder, string relative)
+        {
+            return AssetDatabase.LoadAssetAtPath<Texture2D>((bundleFolder + "/" + relative).Replace('\\', '/'));
+        }
+
         [Serializable]
         private sealed class GarmentManifest
         {
@@ -371,6 +403,12 @@ namespace Seamstress.EditorTools
         {
             public string name;
             public string texture;
+            public string normalTexture;
+            public string roughnessTexture;
+            public string metallicTexture;
+            public string opacityTexture;
+            public string opacityChannel = "R";
+            public bool baseAlpha;
             public float repeat = 1f;
             public float opacity = 1f;
             public float metallic;

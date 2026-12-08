@@ -230,6 +230,23 @@ public partial class AppController
                 sb.Append(",\"textureMissing\":").Append(B(material.Texture != null && !File.Exists(material.Texture)));
                 sb.Append(",\"repeat\":").Append(N(material.Repeat)).Append(",\"roughness\":").Append(N(material.Roughness));
                 sb.Append(",\"metallic\":").Append(N(material.Metallic)).Append(",\"opacity\":").Append(N(material.Opacity));
+                sb.Append(",\"maps\":{");
+                var maps = new (string Key, string? Path)[]
+                {
+                    ("normal", material.NormalTexture),
+                    ("roughness", material.RoughnessTexture),
+                    ("metallic", material.MetallicTexture),
+                    ("opacity", material.OpacityTexture),
+                };
+                for (int i = 0; i < maps.Length; i++)
+                {
+                    if (i > 0)
+                        sb.Append(',');
+                    sb.Append('"').Append(maps[i].Key).Append("\":{\"name\":")
+                      .Append(Q(maps[i].Path == null ? "" : System.IO.Path.GetFileName(maps[i].Path)))
+                      .Append(",\"missing\":").Append(B(maps[i].Path != null && !File.Exists(maps[i].Path))).Append('}');
+                }
+                sb.Append('}');
                 sb.Append(",\"users\":").Append(doc.AllPieces().Count(p => p.MaterialId == material.Id)).Append('}');
             }
         }

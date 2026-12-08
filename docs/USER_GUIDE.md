@@ -876,8 +876,12 @@ Each piece uses one material; pieces can share one.
 | **Name** | Used for the material in exported files. |
 | **Colour** | Click the swatch to pick a colour. |
 | **Texture** | **…** chooses an image (PNG, JPEG, WebP, BMP); **✕** removes it. |
-| **Texture repeat** | How many times the image tiles across the UV square. |
-| **Roughness / Metallic / Opacity** | Surface appearance, also written to glTF and FBX. |
+| **Texture repeat** | How many times the images tile across the UV square. Applies to the base texture and every PBR map. |
+| **Normal map** | Optional normal map. Adds surface detail such as weave and wrinkles without changing the mesh silhouette. |
+| **Roughness map** | Optional roughness map. Reads the green channel; grayscale images work too. |
+| **Metallic map** | Optional metallic map. Reads the blue channel; grayscale images work too. |
+| **Opacity map** | Optional opacity map. Its value multiplies the material opacity and the base texture's own transparency. Uses the image's alpha channel when it has one, otherwise its red channel. |
+| **Roughness / Metallic / Opacity** | Surface appearance. With a map assigned, the slider becomes a factor for that map (or is ignored where the engine reads the map alone). |
 
 A note under the sliders tells you when a material is shared, since changes then affect every piece using it.
 
@@ -973,7 +977,7 @@ The file is plain JSON meant to be readable and editable by hand:
 - `subdivided` (true/false) refines the simulation mesh by halving the target spacing. Omit it for no subdivision.
 - Anything left out takes its default, so a minimal file like the one above loads.
 - The `drape` block holds the simulated shape. Deleting it returns the piece to its flat arrangement.
-- Texture paths are stored relative to the project file when the image is in the same folder or below it.
+- Texture and PBR map paths are stored relative to the project file when the image is in the same folder or below it.
 
 A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/tshirt-and-skirt.garment.json).
 
@@ -1003,6 +1007,13 @@ experimental). Each first asks two questions:
 All formats export the garment as it currently looks in the 3D view, with Y up. The interchange formats use
 metres (OBJ, glTF) or centimetres (FBX, that format's convention), so they import at the right size. Textures
 are copied next to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+
+PBR maps travel with the formats that can represent them. Unity (Built-in shader), O3DE, Unreal and OBJ/MTL
+receive the normal, roughness, metallic and opacity maps. FBX receives the base texture and normal map.
+glTF and Godot receive the base texture and normal map; separate roughness, metallic and opacity maps are not
+written there because glTF stores metallic and roughness in one packed texture. Unity URP/HDRP receive the
+base and normal maps; the other maps are handled by the Built-in shader path. In O3DE, opacity maps are read
+from the red channel, so use a grayscale opacity map for that engine.
 
 ### Unity, Godot 4, O3DE and Unreal Engine
 

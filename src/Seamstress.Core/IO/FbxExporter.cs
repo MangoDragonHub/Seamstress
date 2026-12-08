@@ -59,19 +59,22 @@ public static class FbxExporter
     /// With <paramref name="portableTexturePaths"/>, the FBX stores only bundle-relative paths instead of paths
     /// from this machine.
     /// </summary>
-    /// <param name="textureRelativePaths">Texture paths relative to the FBX file; when given, no textures are copied.</param>
+    /// <param name="textureRelativePaths">Base-colour texture paths relative to the FBX file; when given, no textures are copied.</param>
     /// <param name="portableTexturePaths">Write only relative texture paths into the FBX.</param>
+    /// <param name="normalRelativePaths">Normal-map paths relative to the FBX file, if the caller prepared them.</param>
     public static void Export(ExportScene scene, string path,
-        IReadOnlyDictionary<FabricMaterial, string>? textureRelativePaths, bool portableTexturePaths)
+        IReadOnlyDictionary<FabricMaterial, string>? textureRelativePaths, bool portableTexturePaths,
+        IReadOnlyDictionary<FabricMaterial, string>? normalRelativePaths = null)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var root = BuildDocument(scene, folder, textureRelativePaths, portableTexturePaths);
+        var root = BuildDocument(scene, folder, textureRelativePaths, portableTexturePaths, normalRelativePaths);
         using var file = File.Create(path);
         Write(root, file);
     }
 
     internal static List<Node> BuildDocument(ExportScene scene, string? textureFolder,
-        IReadOnlyDictionary<FabricMaterial, string>? textureRelativePaths = null, bool portableTexturePaths = false)
+        IReadOnlyDictionary<FabricMaterial, string>? textureRelativePaths = null, bool portableTexturePaths = false,
+        IReadOnlyDictionary<FabricMaterial, string>? normalRelativePaths = null)
     {
         long nextId = 1_000_000;
         long NewId() => nextId++;
@@ -156,11 +159,13 @@ public static class FbxExporter
 
         var materials = scene.Materials().ToList();
         var materialNames = ObjExporter.MaterialNames(scene);
-        var textured = materials.Where(m => !string.IsNullOrEmpty(m.Texture) && File.Exists(m.Texture)).ToList();
+        int textureCount = materials.Sum(m =>
+            (!string.IsNullOrEmpty(m.Texture) && File.Exists(m.Texture) ? 1 : 0)
+            + (!string.IsNullOrEmpty(m.NormalTexture) && File.Exists(m.NormalTexture) ? 1 : 0));
 
         var definitions = new Node("Definitions");
         definitions.Add("Version", 100);
-        definitions.Add("Count", 1 + scene.Meshes.Count * 2 + materials.Count + textured.Count * 2);
+        definitions.Add("Count", 1 + scene.Meshes.Count * 2 + materials.Count + textureCount * 2);
         definitions.Add("ObjectType", "GlobalSettings").Add("Count", 1);
         void Define(string type, int count, string template)
         {
@@ -173,12 +178,62 @@ public static class FbxExporter
         Define("Model", scene.Meshes.Count, "FbxNode");
         Define("Geometry", scene.Meshes.Count, "FbxMesh");
         Define("Material", materials.Count, "FbxSurfacePhong");
-        Define("Texture", textured.Count, "FbxFileTexture");
-        Define("Video", textured.Count, "FbxVideo");
+        Define("Texture", textureCount, "FbxFileTexture");
+        Define("Video", textureCount, "FbxVideo");
         top.Add(definitions);
 
         var objects = new Node("Objects");
         var connections = new Node("Connections");
+
+        void AddTextureBinding(FabricMaterial material, long materialId, string? source, string suffix,
+            string property, IReadOnlyDictionary<FabricMaterial, string>? relativePaths)
+        {
+            if (string.IsNullOrEmpty(source) || !File.Exists(source))
+                return;
+            string relative;
+            if (relativePaths != null && relativePaths.TryGetValue(material, out string? mapped))
+            {
+                relative = mapped.Replace('\\', '/');
+            }
+            else
+            {
+                relative = textureFolder != null
+                    ? TextureFiles.CopyNextTo(source, textureFolder) ?? Path.GetFileName(source)
+                    : Path.GetFileName(source);
+            }
+            // Engine bundles must not contain paths from the machine that made them.
+            string absolute = portableTexturePaths
+                ? relative
+                : textureFolder != null ? Path.Combine(textureFolder, relative) : source;
+            string textureName = materialNames[material] + suffix;
+            long videoId = NewId(), textureId = NewId();
+
+            var video = objects.Add("Video", videoId, textureName + "\0\u0001Video", "Clip");
+            video.Add("Type", "Clip");
+            video.Add("Properties70").P("Path", "KString", "XRefUrl", "", absolute);
+            video.Add("UseMipMap", 0);
+            video.Add("Filename", absolute);
+            video.Add("RelativeFilename", relative);
+
+            var texture = objects.Add("Texture", textureId, textureName + "\0\u0001Texture", "");
+            texture.Add("Type", "TextureVideoClip");
+            texture.Add("Version", 202);
+            texture.Add("TextureName", textureName + "\0\u0001Texture");
+            var tp = texture.Add("Properties70");
+            tp.P("UVSet", "KString", "", "", "UVMap");
+            tp.P("UseMaterial", "bool", "", "", 1);
+            tp.P("Scaling", "Vector", "", "A", (double)material.Repeat, (double)material.Repeat, 1.0);
+            texture.Add("Media", textureName + "\0\u0001Video");
+            texture.Add("FileName", absolute);
+            texture.Add("RelativeFilename", relative);
+            texture.Add("ModelUVTranslation", 0.0, 0.0);
+            texture.Add("ModelUVScaling", 1.0, 1.0);
+            texture.Add("Texture_Alpha_Source", "None");
+            texture.Add("Cropping", 0, 0, 0, 0);
+
+            connections.Add("C", "OO", videoId, textureId);
+            connections.Add("C", "OP", textureId, materialId, property);
+        }
 
         var materialIds = new Dictionary<FabricMaterial, long>();
         foreach (var material in materials)
@@ -202,53 +257,8 @@ public static class FbxExporter
             mp.P("TransparencyFactor", "Number", "", "A", (double)(1 - material.Opacity));
             mp.P("Opacity", "double", "Number", "", (double)material.Opacity);
 
-            if (textured.Contains(material))
-            {
-                string source = material.Texture!;
-                string relative;
-                if (textureRelativePaths != null && textureRelativePaths.TryGetValue(material, out string? mapped))
-                {
-                    relative = mapped.Replace('\\', '/');
-                }
-                else
-                {
-                    relative = textureFolder != null
-                        ? TextureFiles.CopyNextTo(source, textureFolder) ?? Path.GetFileName(source)
-                        : Path.GetFileName(source);
-                }
-                // Engine bundles must not contain paths from the machine that made them.
-                string absolute = portableTexturePaths
-                    ? relative
-                    : textureFolder != null ? Path.Combine(textureFolder, relative) : source;
-                string textureName = materialNames[material] + "_diffuse";
-                long videoId = NewId(), textureId = NewId();
-
-                var video = objects.Add("Video", videoId, textureName + "\0\u0001Video", "Clip");
-                video.Add("Type", "Clip");
-                video.Add("Properties70").P("Path", "KString", "XRefUrl", "", absolute);
-                video.Add("UseMipMap", 0);
-                video.Add("Filename", absolute);
-                video.Add("RelativeFilename", relative);
-
-                var texture = objects.Add("Texture", textureId, textureName + "\0\u0001Texture", "");
-                texture.Add("Type", "TextureVideoClip");
-                texture.Add("Version", 202);
-                texture.Add("TextureName", textureName + "\0\u0001Texture");
-                var tp = texture.Add("Properties70");
-                tp.P("UVSet", "KString", "", "", "UVMap");
-                tp.P("UseMaterial", "bool", "", "", 1);
-                tp.P("Scaling", "Vector", "", "A", (double)material.Repeat, (double)material.Repeat, 1.0);
-                texture.Add("Media", textureName + "\0\u0001Video");
-                texture.Add("FileName", absolute);
-                texture.Add("RelativeFilename", relative);
-                texture.Add("ModelUVTranslation", 0.0, 0.0);
-                texture.Add("ModelUVScaling", 1.0, 1.0);
-                texture.Add("Texture_Alpha_Source", "None");
-                texture.Add("Cropping", 0, 0, 0, 0);
-
-                connections.Add("C", "OO", videoId, textureId);
-                connections.Add("C", "OP", textureId, id, "DiffuseColor");
-            }
+            AddTextureBinding(material, id, material.Texture, "_diffuse", "DiffuseColor", textureRelativePaths);
+            AddTextureBinding(material, id, material.NormalTexture, "_normal", "NormalMap", normalRelativePaths);
         }
 
         foreach (var mesh in scene.Meshes)

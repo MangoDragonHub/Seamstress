@@ -1212,6 +1212,7 @@ public partial class AppController : INotifyPropertyChanged
     public void SetMaterialValue(string key, double value) => _workspace.SetMaterialValue(key, (float)value);
     public void SetMaterialColor(string color) => _workspace.SetMaterialColor(color.Length > 7 ? "#" + color[^6..] : color);
     public void SetMaterialTexture(string fileUrl) => _workspace.SetMaterialTexture(string.IsNullOrEmpty(fileUrl) ? null : LocalPath(fileUrl));
+    public void SetMaterialMap(string kind, string fileUrl) => _workspace.SetMaterialMap(kind, string.IsNullOrEmpty(fileUrl) ? null : LocalPath(fileUrl));
     public void RenameMaterial(string name) => _workspace.RenameMaterial(name);
     public void NewMaterial() => _workspace.NewMaterialForSelection();
     public void AssignMaterial(string id) => _workspace.AssignMaterial(id);
