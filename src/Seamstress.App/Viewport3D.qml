@@ -51,11 +51,14 @@ Item {
     property real yaw: 25
     property real pitch: -8
     property real distance: 3.2
+    readonly property real minDistance: 0.25
+    readonly property real maxDistance: 25
     property vector3d target: Qt.vector3d(0, 0.95, 0)
 
     // Orthographic: no perspective, so sizes can be compared across the garment. It frames the same area the
     // perspective camera sees at the orbit centre, so switching keeps the garment where it was.
     property bool orthographic: false
+    // The perspective field of view. It stays fixed: Dolly Zoom and normal zoom both move the camera only.
     readonly property real fieldOfView: 35
     readonly property real magnification: Math.max(1, view.height) / Math.max(1e-6, 2 * distance * Math.tan(fieldOfView * Math.PI / 360))
     readonly property var activeCamera: orthographic ? orthoCamera : camera
@@ -76,6 +79,38 @@ Item {
     function rulerText() {
         const cm = rulerA.minus(rulerB).length() * 100
         return App.imperial ? (cm / 2.54).toFixed(2) + " in" : cm.toFixed(1) + " cm"
+    }
+
+    // Mirrored brush guides: every enabled axis combination except the original point.
+    readonly property color pinchMirrorStroke: Qt.alpha(App.themeOverlayText, 0.9)
+    readonly property color pinchMirrorFill: Qt.alpha(App.themeOverlayText, 0.05)
+    function pinchMirrorPoints(centre, planeY) {
+        if (!App.pinchSymmetry)
+            return []
+        const axes = []
+        if (App.pinchSymmetryX) axes.push("x")
+        if (App.pinchSymmetryY) axes.push("y")
+        if (App.pinchSymmetryZ) axes.push("z")
+        if (axes.length === 0)
+            return []
+        const points = []
+        function add(index, mask) {
+            if (index === axes.length) {
+                if (mask.length === 0)
+                    return
+                points.push(Qt.vector3d(mask.includes("x") ? -centre.x : centre.x,
+                                        mask.includes("y") ? 2 * planeY - centre.y : centre.y,
+                                        mask.includes("z") ? -centre.z : centre.z))
+                return
+            }
+            add(index + 1, mask)
+            add(index + 1, mask + axes[index])
+        }
+        add(0, "")
+        return points
+    }
+    function pinchMirrorPlane(pieceId) {
+        return App.pinchSymmetry && App.pinchSymmetryY ? App.pinchMirrorPlaneY(pieceId) : 0
     }
 
     ListModel { id: pieceModel }
@@ -105,7 +140,9 @@ Item {
         }
         for (const m of wanted) {
             const row = { pid: m.id, meshUrl: m.source, tint: m.color, tex: m.texture, rep: m.repeat,
-                          rough: m.roughness, metal: m.metallic, alpha: m.opacity, sel: m.selected }
+                          rough: m.roughness, metal: m.metallic, alpha: m.opacity, sel: m.selected,
+                          normalTex: m.normalMap, roughTex: m.roughnessMap, metalTex: m.metallicMap,
+                          opacityTex: m.opacityMap, baseAlpha: m.baseAlpha, opacityAlpha: m.opacityAlpha }
             let found = false
             for (let i = 0; i < pieceModel.count; i++) {
                 if (pieceModel.get(i).pid === m.id) {
@@ -172,34 +209,46 @@ Item {
         distance = 3.2
     }
 
-    // The orbit gesture set in Preferences ("3D: Orbit"), read again when the keys change. Each key is a mouse
-    // gesture such as "Ctrl+MouseLeft" (the default) or "MouseMiddle"; the left button always needs a modifier,
-    // so it never takes over the tools' ordinary left-drag.
-    readonly property var orbitKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.orbit")) }
+    // Move the camera along its optical axis. Both normal zoom and Dolly Zoom use this; Dolly Zoom is simply the
+    // smooth, drag-driven way to do it.
+    function zoomBy(deltaY) {
+        distance = Math.max(minDistance, Math.min(maxDistance, distance * Math.pow(0.999, deltaY)))
+    }
 
-    // Whether a mouse press is one of the orbit gestures: the button must match and the modifiers (without Num)
-    // must be exactly the ones the gesture lists.
-    function orbitMatches(button, modifiers) {
-        const mask = Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier | Qt.MetaModifier
-        for (const gesture of orbitKeys) {
-            const parts = gesture.split("+")
-            const main = parts[parts.length - 1]
-            const want = main === "MouseLeft" ? Qt.LeftButton : main === "MouseMiddle" ? Qt.MiddleButton : main === "MouseRight" ? Qt.RightButton : 0
-            if (want === 0 || (want === Qt.LeftButton && parts.length === 1))
-                continue
-            let mods = 0
-            for (const part of parts.slice(0, -1))
-                mods |= part === "Ctrl" ? Qt.ControlModifier : part === "Alt" ? Qt.AltModifier
-                    : part === "Shift" ? Qt.ShiftModifier : part === "Meta" ? Qt.MetaModifier : 0
-            if (button === want && (modifiers & mask) === mods)
-                return true
-        }
-        return false
+    // The camera gestures set in Preferences, read again when the keys change. Mouse gestures use "MouseLeft",
+    // "MouseMiddle" or "MouseRight" with modifiers; zoom uses "Wheel", "WheelUp" or "WheelDown". Plain left is
+    // never a camera gesture, so it always belongs to the tools.
+    readonly property var orbitKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.orbit")) }
+    readonly property var panKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.pan3d")) }
+    readonly property var zoomKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.zoom3d")) }
+    readonly property var dollyKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.dolly3d")) }
+
+    function buttonName(button) {
+        return button === Qt.LeftButton ? "MouseLeft"
+             : button === Qt.MiddleButton ? "MouseMiddle"
+             : button === Qt.RightButton ? "MouseRight" : ""
+    }
+    function mouseMatches(id, e) {
+        return App.gestureMatches(id, buttonName(e.button),
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0, 0, 0)
+    }
+    function wheelMatches(id, e) {
+        return App.gestureMatches(id, "",
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0,
+                                  e.angleDelta.x, e.angleDelta.y)
     }
 
     // A gesture in words, for the hint line: "Ctrl-drag" for the default, "drag with middle button" for a plain
-    // middle-drag.
-    function dragWords(gesture) {
+    // middle-drag, or the wheel name as written.
+    function gestureWords(gesture) {
+        if (gesture.split("+").pop().startsWith("Wheel"))
+            return gesture
         const parts = gesture.split("+")
         const main = parts.pop()
         const mods = parts.map(m => m === "Shift" ? tr("Shift") : m)
@@ -210,22 +259,23 @@ Item {
         return tr("drag with %1").arg(mods.length > 0 ? mods.join("+") + "+" + button : button)
     }
     function orbitWords() {
-        return orbitKeys.length > 0 ? dragWords(orbitKeys[0]) : "—"
+        return orbitKeys.length > 0 ? gestureWords(orbitKeys[0]) : "—"
     }
-
-    // The drags that still pan where this hint is shown; Rip and the pin brush keep Shift+left for themselves.
-    function panWords(withShift) {
-        const taken = name => orbitKeys.some(g => g.indexOf("+") < 0 && g === name)
-        const shiftTaken = orbitKeys.some(g => { const p = g.split("+"); return p.length === 2 && p[0] === "Shift" && p[1] === "MouseLeft" })
-        const groups = []
-        if (withShift && !shiftTaken)
-            groups.push(tr("%1-drag").arg(tr("Shift")))
-        const buttons = []
-        if (!taken("MouseMiddle")) buttons.push(tr("3d|middle button"))
-        if (!taken("MouseRight")) buttons.push(tr("3d|right button"))
-        if (buttons.length > 0)
-            groups.push(tr("drag with %1").arg(buttons.join("/")))
-        return groups.join(" / ")
+    // The pan drags that still work here: left-button drags are left out where a tool keeps them for itself.
+    function panWords(allowLeft) {
+        const words = []
+        for (const gesture of panKeys) {
+            if (!allowLeft && gesture.split("+").pop() === "MouseLeft")
+                continue
+            words.push(gestureWords(gesture))
+        }
+        return words.length > 0 ? words.join(" / ") : "—"
+    }
+    function zoomWords() {
+        return zoomKeys.length > 0 ? gestureWords(zoomKeys[0]) : "—"
+    }
+    function dollyWords() {
+        return dollyKeys.length > 0 ? gestureWords(dollyKeys[0]) : "—"
     }
 
     Component.onCompleted: {
@@ -320,8 +370,15 @@ Item {
                 required property real metal
                 required property real alpha
                 required property bool sel
+                required property string normalTex
+                required property string roughTex
+                required property string metalTex
+                required property string opacityTex
+                required property bool baseAlpha
+                required property bool opacityAlpha
                 readonly property bool checker: root.displayMode === "checker"
                 readonly property bool textured: checker || tex !== ""
+                readonly property bool sharp: !checker
 
                 source: meshUrl
                 pickable: true
@@ -330,10 +387,17 @@ Item {
                     id: fabric
                     baseColor: pieceItem.checker ? "#ffffff" : (pieceItem.tex !== "" ? "#ffffff" : pieceItem.tint)
                     baseColorMap: pieceItem.textured ? fabricTexture : null
-                    roughness: pieceItem.rough
-                    metalness: pieceItem.metal
+                    normalMap: pieceItem.sharp && pieceItem.normalTex !== "" ? normalTexture : null
+                    roughnessMap: pieceItem.sharp && pieceItem.roughTex !== "" ? roughnessTexture : null
+                    metalnessMap: pieceItem.sharp && pieceItem.metalTex !== "" ? metallicTexture : null
+                    opacityMap: pieceItem.sharp && pieceItem.opacityTex !== "" ? opacityTexture : null
+                    opacityChannel: pieceItem.opacityAlpha ? Material.A : Material.R
+                    roughness: pieceItem.roughTex !== "" ? 1 : pieceItem.rough
+                    metalness: pieceItem.metalTex !== "" ? 1 : pieceItem.metal
                     opacity: pieceItem.alpha
-                    alphaMode: pieceItem.alpha < 0.999 ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
+                    alphaMode: pieceItem.alpha < 0.999 || pieceItem.baseAlpha
+                               || (pieceItem.sharp && pieceItem.opacityTex !== "")
+                        ? PrincipledMaterial.Blend : PrincipledMaterial.Opaque
                     cullMode: Material.NoCulling
                     emissiveFactor: pieceItem.sel ? Qt.vector3d(0.16, 0.12, 0.02) : Qt.vector3d(0, 0, 0)
                 }
@@ -359,6 +423,46 @@ Item {
                 Texture {
                     id: fabricTexture
                     source: pieceItem.checker ? App.checkerTexture : pieceItem.tex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: normalTexture
+                    source: pieceItem.normalTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: roughnessTexture
+                    source: pieceItem.roughTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: metallicTexture
+                    source: pieceItem.metalTex
+                    scaleU: pieceItem.rep
+                    scaleV: pieceItem.rep
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                Texture {
+                    id: opacityTexture
+                    source: pieceItem.opacityTex
                     scaleU: pieceItem.rep
                     scaleV: pieceItem.rep
                     tilingModeHorizontal: Texture.Repeat
@@ -607,7 +711,9 @@ Item {
         visible: root.pinchMode && mouse.pinchRingVisible
         renderStrategy: Canvas.Cooperative
         readonly property var ringState: [root.pinchRadiusCm, root.yaw, root.pitch, root.distance, root.target,
-                                          root.orthographic, width, height, mouse.pinchRingCentre, App.imperial]
+                                          root.orthographic, width, height, mouse.pinchRingCentre, App.imperial,
+                                          App.pinchSymmetry, App.pinchSymmetryX, App.pinchSymmetryY,
+                                          App.pinchSymmetryZ, mouse.pinchMirrorPlaneY]
         onRingStateChanged: Qt.callLater(requestPaint)
         onVisibleChanged: if (visible) requestPaint()
         onPaint: {
@@ -623,6 +729,21 @@ Item {
                 ? 1 / root.magnification
                 : 2 * depth * Math.tan(root.fieldOfView * Math.PI / 360) / Math.max(1, view.height)
             const radius = Math.max(2, (root.pinchRadiusCm / 100) / metresPerPixel)
+            for (const mirror of root.pinchMirrorPoints(centre, mouse.pinchMirrorPlaneY)) {
+                const mp = view.mapFrom3DScene(mirror)
+                const mirrorDepth = Math.max(1e-4, mirror.minus(cam.scenePosition).dotProduct(cam.forward))
+                const mirrorPixels = root.orthographic
+                    ? metresPerPixel
+                    : 2 * mirrorDepth * Math.tan(root.fieldOfView * Math.PI / 360) / Math.max(1, view.height)
+                const mirrorRadius = Math.max(2, (root.pinchRadiusCm / 100) / mirrorPixels)
+                ctx.fillStyle = root.pinchMirrorFill
+                ctx.beginPath(); ctx.arc(mp.x, mp.y, mirrorRadius, 0, Math.PI * 2); ctx.fill()
+                ctx.strokeStyle = root.pinchMirrorStroke
+                ctx.lineWidth = 1.2
+                ctx.setLineDash([4, 4])
+                ctx.beginPath(); ctx.arc(mp.x, mp.y, mirrorRadius, 0, Math.PI * 2); ctx.stroke()
+                ctx.setLineDash([])
+            }
             ctx.fillStyle = Qt.rgba(1, 1, 1, 0.06)
             ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, Math.PI * 2); ctx.fill()
             ctx.strokeStyle = App.themeAnnotation
@@ -663,12 +784,13 @@ Item {
         property real lastX: 0
         property real lastY: 0
         property real travelled: 0
-        property int mode: 0   // 1 orbit, 2 pan, 3 dragging a handle, 4 pinching cloth, 5 placing a ruler end, 6 pin box, 7 ripping
+        property int mode: 0   // 1 orbit, 2 pan, 3 dragging a handle, 4 pinching cloth, 5 placing a ruler end, 6 pin box, 7 ripping, 8 dolly zoom
         hoverEnabled: root.rulerOpen || root.pinchMode
         property vector3d pinchStart: Qt.vector3d(0, 0, 0)
         property real pinchScale: 0
         property vector3d pinchRingCentre: Qt.vector3d(0, 0, 0)
         property bool pinchRingVisible: false
+        property real pinchMirrorPlaneY: 0
         property string ripPieceId: ""
         property var ripPoints: []
         property bool ripPulling: false
@@ -678,6 +800,7 @@ Item {
         property bool pinDragging: false
         property bool pinAdditive: false
         cursorShape: mode === 4 ? Qt.ClosedHandCursor
+            : mode === 8 ? Qt.SizeVerCursor
             : mode === 7 ? Qt.CrossCursor
             : App.pinBrush ? Qt.CrossCursor
             : root.ripMode ? Qt.CrossCursor
@@ -751,10 +874,20 @@ Item {
                     return
                 }
             }
-            if (root.orbitMatches(e.button, e.modifiers)) {
+            if (root.mouseMatches("view.orbit", e)) {
                 // The orbit gesture set in Preferences (Ctrl-drag by default); it wins over the tools, so the
                 // camera can be turned anywhere, also while Pinch or the Ruler is active.
                 mode = 1
+                return
+            }
+            if (root.mouseMatches("view.dolly3d", e)) {
+                // Vertical drag moves the camera; it comes before pan so a configured Dolly gesture wins over
+                // middle-button pan.
+                mode = 8
+                return
+            }
+            if (e.button !== Qt.LeftButton && root.mouseMatches("view.pan3d", e)) {
+                mode = 2
                 return
             }
             if (e.button === Qt.LeftButton && App.pinBrush && !(e.modifiers & Qt.ControlModifier)) {
@@ -794,6 +927,7 @@ Item {
                     pinchStart = hit.scenePosition
                     pinchRingCentre = hit.scenePosition
                     pinchRingVisible = true
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
                     pinchCanvas.requestPaint()
                     // Metres per pixel at the depth of the grabbed point, so the cloth stays under the cursor.
                     const depth = hit.scenePosition.minus(camera.scenePosition).dotProduct(camera.forward)
@@ -819,8 +953,13 @@ Item {
                     return
                 }
             }
-            // Plain left-drag belongs to the current tool; the camera pans with Shift or the middle/right button.
-            mode = (e.button === Qt.LeftButton && !(e.modifiers & Qt.ShiftModifier)) ? 0 : 2
+            if (root.mouseMatches("view.pan3d", e)) {
+                // Left-button pan gestures come after the tools that keep the left button for themselves.
+                mode = 2
+                return
+            }
+            // Plain left-drag belongs to the current tool; the camera gestures are set in Preferences.
+            mode = 0
         }
         onPositionChanged: (e) => {
             const dx = e.x - lastX, dy = e.y - lastY
@@ -870,6 +1009,9 @@ Item {
                     const r = root.activeCamera.right, u = root.activeCamera.up
                     App.ripPullMove(pinchStart.x + r.x * mx + u.x * my, pinchStart.y + r.y * mx + u.y * my, pinchStart.z + r.z * mx + u.z * my)
                 }
+            } else if (mode === 8) {
+                // Drag up to dolly in, down to dolly out; Mouse Sensitivity scales the movement.
+                root.zoomBy(-dy * App.mouseSensitivity)
             } else if (mode === 1) {
                 const speed = 0.4 * App.mouseSensitivity
                 root.yaw -= dx * speed
@@ -885,8 +1027,10 @@ Item {
                 const hit = view.pick(e.x, e.y)
                 const onCloth = hit.objectHit && hit.objectHit.pid
                 pinchRingVisible = !!onCloth
-                if (onCloth)
+                if (onCloth) {
                     pinchRingCentre = hit.scenePosition
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
+                }
                 pinchCanvas.requestPaint()
             }
         }
@@ -894,6 +1038,8 @@ Item {
             if (mode === 3) {
                 App.gizmoEnd()
                 activePart = ""
+            } else if (mode === 8) {
+                // A Dolly drag changes the camera only; it never selects or opens a menu.
             } else if (mode === 6) {
                 pinDragging = false
                 const add = pinAdditive
@@ -912,8 +1058,10 @@ Item {
                 const hit = view.pick(e.x, e.y)
                 const onCloth = hit.objectHit && hit.objectHit.pid
                 pinchRingVisible = root.pinchMode && !!onCloth
-                if (onCloth)
+                if (onCloth) {
                     pinchRingCentre = hit.scenePosition
+                    pinchMirrorPlaneY = root.pinchMirrorPlane(hit.objectHit.pid)
+                }
                 pinchCanvas.requestPaint()
             } else if (mode === 7) {
                 if (ripPulling)
@@ -993,7 +1141,17 @@ Item {
                 pinchCanvas.requestPaint()
             }
         }
-        onWheel: (e) => { root.distance = Math.max(0.25, Math.min(25, root.distance * Math.pow(0.999, e.angleDelta.y))) }
+        onWheel: (e) => {
+            if (root.wheelMatches("view.dolly3d", e)) {
+                e.accepted = true
+                root.zoomBy(e.angleDelta.y)
+                return
+            }
+            if (!root.wheelMatches("view.zoom3d", e))
+                return
+            e.accepted = true
+            root.zoomBy(e.angleDelta.y)
+        }
     }
 
     Label {
@@ -1109,6 +1267,62 @@ Item {
         }
     }
 
+    // Symmetry options, shown while Pinch is active. Every combination of the checked axes gets a mirrored hand.
+    Rectangle {
+        id: pinchSymmetryPanel
+        visible: root.pinchMode
+        anchors { top: viewButtons.bottom; right: viewButtons.right; topMargin: 5 }
+        implicitWidth: pinchSymmetryRow.implicitWidth + 16
+        implicitHeight: pinchSymmetryRow.implicitHeight + 6
+        radius: 4
+        color: palette.window
+        border.color: palette.mid
+        border.width: 1
+
+        RowLayout {
+            id: pinchSymmetryRow
+            anchors.centerIn: parent
+            spacing: 2
+            CheckBox {
+                text: tr("Symmetry")
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                checked: App.pinchSymmetry
+                onToggled: App.pinchSymmetry = checked
+                ToolTip.visible: hovered
+                ToolTip.text: tr("Mirror Pinch on the checked axes: X left/right, Y up/down about the garment's middle, Z front/back")
+            }
+            CheckBox {
+                text: "X"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryX
+                onToggled: App.pinchSymmetryX = checked
+            }
+            CheckBox {
+                text: "Y"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryY
+                onToggled: App.pinchSymmetryY = checked
+            }
+            CheckBox {
+                text: "Z"
+                font.pixelSize: 11
+                spacing: 5
+                implicitHeight: 24
+                enabled: App.pinchSymmetry
+                checked: App.pinchSymmetryZ
+                onToggled: App.pinchSymmetryZ = checked
+            }
+        }
+    }
+
     Label {
         anchors { left: parent.left; right: rendererLabel.left; bottom: parent.bottom; margins: 8 }
         elide: Text.ElideRight
@@ -1117,9 +1331,9 @@ Item {
         text: App.pinBrush
             ? tr("Pin: click vertices or drag a box  ·  Shift: add to the selection  ·  Right-click: Pin menu  ·  %1: orbit").arg(orbitWords())
             : root.measuring ? tr("Ruler: click two points on the cloth or avatar, or drag between them  ·  Click empty space: clear  ·  %1: orbit").arg(orbitWords())
-            : root.pinchMode ? tr("Pinch: drag the cloth to pull it  ·  %1: orbit  ·  %2: pan  ·  Wheel: zoom").arg(orbitWords()).arg(panWords(true))
-            : root.ripMode ? tr("Rip: drag across a piece of cloth to tear it  ·  Shift: straight tear  ·  %1: orbit  ·  %2: pan  ·  Wheel: zoom").arg(orbitWords()).arg(panWords(false))
-                            : tr("%1: orbit  ·  %2: pan  ·  Wheel: zoom  ·  Click: select  ·  Right-click: Edit menu  ·  Handles: move / rotate / scale (Q W E R)  ·  Shift: snap").arg(orbitWords()).arg(panWords(true))
+            : root.pinchMode ? tr("Pinch: drag the cloth to pull it  ·  %1: orbit  ·  %2: pan  ·  %3: zoom  ·  %4: dolly").arg(orbitWords()).arg(panWords(true)).arg(zoomWords()).arg(dollyWords())
+            : root.ripMode ? tr("Rip: drag across a piece of cloth to tear it  ·  Shift: straight tear  ·  %1: orbit  ·  %2: pan  ·  %3: zoom  ·  %4: dolly").arg(orbitWords()).arg(panWords(false)).arg(zoomWords()).arg(dollyWords())
+                            : tr("%1: orbit  ·  %2: pan  ·  %3: zoom  ·  %4: dolly  ·  Click: select  ·  Right-click: Edit menu  ·  Handles: move / rotate / scale (Q W E R)  ·  Shift: snap").arg(orbitWords()).arg(panWords(true)).arg(zoomWords()).arg(dollyWords())
     }
     Label {
         id: rendererLabel

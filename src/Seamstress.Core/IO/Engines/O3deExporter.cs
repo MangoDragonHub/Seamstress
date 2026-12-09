@@ -20,7 +20,7 @@ internal static class O3deExporter
         files.AddRange(textures.CopyTo(bundleFolder));
 
         string fbxPath = Path.Combine(bundleFolder, bundleName + ".fbx");
-        FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true);
+        FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true, normalRelativePaths: textures.NormalByMaterial);
         files.Add(fbxPath);
 
         var names = ObjExporter.MaterialNames(scene);
@@ -45,6 +45,8 @@ internal static class O3deExporter
     private static string BuildMaterial(FabricMaterial material, EngineTexturePlan textures)
     {
         var (r, g, b) = ExportScene.ParseColor(material.Color);
+        MaterialTextures maps = textures.MapsByMaterial.TryGetValue(material, out var found)
+            ? found : new MaterialTextures();
         var properties = new JsonObject
         {
             ["baseColor.color"] = new JsonArray
@@ -55,26 +57,48 @@ internal static class O3deExporter
                 JsonValue.Create(1.0f),
             },
             ["metallic.factor"] = JsonValue.Create(material.Metallic),
-            ["metallic.useTexture"] = JsonValue.Create(false),
+            ["metallic.useTexture"] = JsonValue.Create(maps.Metallic != null),
             ["roughness.factor"] = JsonValue.Create(material.Roughness),
-            ["roughness.useTexture"] = JsonValue.Create(false),
+            ["roughness.useTexture"] = JsonValue.Create(maps.Roughness != null),
+            ["normal.useTexture"] = JsonValue.Create(maps.Normal != null),
             ["general.doubleSided"] = JsonValue.Create(true),
         };
 
-        if (textures.ByMaterial.TryGetValue(material, out string? texture))
+        if (maps.Base != null)
         {
-            properties["baseColor.textureMap"] = JsonValue.Create("../" + texture);
+            properties["baseColor.textureMap"] = JsonValue.Create("../" + maps.Base);
             properties["baseColor.useTexture"] = JsonValue.Create(true);
         }
         else
         {
             properties["baseColor.useTexture"] = JsonValue.Create(false);
         }
+        if (maps.Metallic != null)
+            properties["metallic.textureMap"] = JsonValue.Create("../" + maps.Metallic);
+        if (maps.Roughness != null)
+            properties["roughness.textureMap"] = JsonValue.Create("../" + maps.Roughness);
+        if (maps.Normal != null)
+        {
+            properties["normal.textureMap"] = JsonValue.Create("../" + maps.Normal);
+            properties["normal.factor"] = JsonValue.Create(1.0f);
+        }
 
-        if (material.Opacity < 0.999f)
+        if (material.Opacity < 0.999f || maps.Opacity != null || maps.BaseHasAlpha)
         {
             properties["opacity.mode"] = JsonValue.Create("Blended");
-            properties["opacity.alphaSource"] = JsonValue.Create("None");
+            if (maps.Opacity != null)
+            {
+                properties["opacity.alphaSource"] = JsonValue.Create("Split");
+                properties["opacity.textureMap"] = JsonValue.Create("../" + maps.Opacity);
+            }
+            else if (maps.BaseHasAlpha)
+            {
+                properties["opacity.alphaSource"] = JsonValue.Create("Packed");
+            }
+            else
+            {
+                properties["opacity.alphaSource"] = JsonValue.Create("None");
+            }
             properties["opacity.factor"] = JsonValue.Create(material.Opacity);
         }
         else
@@ -107,7 +131,7 @@ internal static class O3deExporter
         sb.Append("## Files\n\n");
         sb.Append("- `").Append(fbx).Append("` — mesh, normals, UVs, materials and relative texture paths.\n");
         sb.Append("- `Textures/` — fabric textures used by the FBX and materials.\n");
-        sb.Append("- `Materials/` — StandardPBR material files with colour, metallic, roughness, opacity, ");
+        sb.Append("- `Materials/` — StandardPBR material files with colour, metallic, roughness, normal, opacity, ");
         sb.Append("texture repeat and double-sided rendering.\n\n");
         sb.Append("## Import\n\n");
         sb.Append("1. Copy this folder into your O3DE project's `Assets` folder, for example ");
@@ -118,7 +142,8 @@ internal static class O3deExporter
         sb.Append("colour. To use the supplied StandardPBR materials (with their texture, repeat and ");
         sb.Append("double-sided settings), assign them to the model's material slots with the Material component.\n\n");
         sb.Append("The garment is exported at its simulated size in metres, Y up. O3DE uses a 1 metre world scale; ");
-        sb.Append("the FBX stores centimetres and converts on import.\n");
+        sb.Append("the FBX stores centimetres and converts on import. StandardPBR reads opacity maps from the red ");
+        sb.Append("channel, so use a grayscale opacity map for this engine.\n");
         return sb.ToString();
     }
 

@@ -16,7 +16,7 @@ internal static class UnrealExporter
         files.AddRange(textures.CopyTo(bundleFolder));
 
         string fbxPath = Path.Combine(bundleFolder, bundleName + ".fbx");
-        FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true);
+        FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true, normalRelativePaths: textures.NormalByMaterial);
         files.Add(fbxPath);
 
         var materialNames = ObjExporter.MaterialNames(scene);
@@ -71,8 +71,9 @@ internal static class UnrealExporter
         sb.Append("If you run the helper from the Python console instead of **Execute Python Script**, set ");
         sb.Append("`BUNDLE_DIR` at the top of the script to this folder.\n\n");
         sb.Append("The garment is exported at its simulated size in metres. Unreal converts the FBX to its ");
-        sb.Append("Z-up, centimetre world. Materials keep their colour, opacity, metallic, roughness, texture repeat ");
-        sb.Append("and double-sided rendering. The helper has only been syntax-checked, not run in Unreal.\n");
+        sb.Append("Z-up, centimetre world. Materials keep their colour, opacity, metallic, roughness, normal and ");
+        sb.Append("opacity maps, texture repeat and double-sided rendering. The helper has only been syntax-checked, ");
+        sb.Append("not run in Unreal.\n");
         return sb.ToString();
     }
 

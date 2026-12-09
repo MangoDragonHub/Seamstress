@@ -70,8 +70,23 @@ public static class ObjExporter
                     mtl.Append(inv, $"-s {material.Repeat:0.####} {material.Repeat:0.####} 1 ");
                 mtl.Append(texture).Append('\n');
             }
+            AppendMap(mtl, "map_Bump", material.NormalTexture, folder, material.Repeat);
+            AppendMap(mtl, "map_Pr", material.RoughnessTexture, folder, material.Repeat);
+            AppendMap(mtl, "map_Pm", material.MetallicTexture, folder, material.Repeat);
+            AppendMap(mtl, "map_d", material.OpacityTexture, folder, material.Repeat);
         }
         File.WriteAllText(Path.Combine(folder, mtlName), mtl.ToString());
+    }
+
+    private static void AppendMap(StringBuilder mtl, string keyword, string? source, string folder, float repeat)
+    {
+        string? texture = TextureFiles.CopyNextTo(source, folder);
+        if (texture == null)
+            return;
+        mtl.Append(keyword).Append(' ');
+        if (MathF.Abs(repeat - 1) > 1e-4f)
+            mtl.Append(CultureInfo.InvariantCulture, $"-s {repeat:0.####} {repeat:0.####} 1 ");
+        mtl.Append(texture).Append('\n');
     }
 
     /// <summary>Unique, file-safe names for the scene's materials.</summary>

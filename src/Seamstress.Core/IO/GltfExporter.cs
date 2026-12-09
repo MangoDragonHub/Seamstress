@@ -82,35 +82,42 @@ public static class GltfExporter
         var textures = new List<string>();
         var materialJson = new List<string>();
         bool usesTransform = false;
-        var imageIndex = new Dictionary<string, int>();
+        var textureIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        int AddTexture(string sourcePath)
+        {
+            string source = Path.GetFullPath(sourcePath);
+            if (!textureIndex.TryGetValue(source, out int index))
+            {
+                int image = images.Count;
+                if (binary)
+                {
+                    int view = AddView(File.ReadAllBytes(source), null);
+                    images.Add($"{{\"bufferView\":{view},\"mimeType\":\"{TextureFiles.MimeType(source)}\"}}");
+                }
+                else
+                {
+                    string name = TextureFiles.CopyNextTo(source, folder)!;
+                    images.Add($"{{\"uri\":{JsonSerializer.Serialize(Uri.EscapeDataString(name))}}}");
+                }
+                index = textures.Count;
+                textures.Add($"{{\"source\":{image},\"sampler\":0}}");
+                textureIndex[source] = index;
+            }
+            return index;
+        }
         foreach (var material in materials)
         {
             var (r, g, b) = ExportScene.ParseColor(material.Color);
             var sb = new StringBuilder();
             sb.Append($"{{\"name\":{JsonSerializer.Serialize(material.Name)},\"doubleSided\":true,");
-            if (material.Opacity < 0.999f)
+            if (material.Opacity < 0.999f || ImageAlpha.HasAlpha(material.Texture) || material.OpacityTexture != null)
                 sb.Append("\"alphaMode\":\"BLEND\",");
             sb.Append($"\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{F(Linear(r))},{F(Linear(g))},{F(Linear(b))},{F(material.Opacity)}],");
             sb.Append($"\"metallicFactor\":{F(material.Metallic)},\"roughnessFactor\":{F(material.Roughness)}");
             if (!string.IsNullOrEmpty(material.Texture) && File.Exists(material.Texture))
             {
-                if (!imageIndex.TryGetValue(material.Texture, out int image))
-                {
-                    image = images.Count;
-                    imageIndex[material.Texture] = image;
-                    if (binary)
-                    {
-                        int view = AddView(File.ReadAllBytes(material.Texture), null);
-                        images.Add($"{{\"bufferView\":{view},\"mimeType\":\"{TextureFiles.MimeType(material.Texture)}\"}}");
-                    }
-                    else
-                    {
-                        string name = TextureFiles.CopyNextTo(material.Texture, folder)!;
-                        images.Add($"{{\"uri\":{JsonSerializer.Serialize(Uri.EscapeDataString(name))}}}");
-                    }
-                    textures.Add($"{{\"source\":{image},\"sampler\":0}}");
-                }
-                sb.Append($",\"baseColorTexture\":{{\"index\":{image}");
+                int index = AddTexture(material.Texture);
+                sb.Append($",\"baseColorTexture\":{{\"index\":{index}");
                 if (MathF.Abs(material.Repeat - 1) > 1e-4f)
                 {
                     usesTransform = true;
@@ -118,7 +125,19 @@ public static class GltfExporter
                 }
                 sb.Append('}');
             }
-            sb.Append("}}");
+            sb.Append('}');
+            if (!string.IsNullOrEmpty(material.NormalTexture) && File.Exists(material.NormalTexture))
+            {
+                int index = AddTexture(material.NormalTexture);
+                sb.Append($",\"normalTexture\":{{\"index\":{index}");
+                if (MathF.Abs(material.Repeat - 1) > 1e-4f)
+                {
+                    usesTransform = true;
+                    sb.Append($",\"extensions\":{{\"KHR_texture_transform\":{{\"scale\":[{F(material.Repeat)},{F(material.Repeat)}]}}}}");
+                }
+                sb.Append('}');
+            }
+            sb.Append('}');
             materialJson.Add(sb.ToString());
         }
 

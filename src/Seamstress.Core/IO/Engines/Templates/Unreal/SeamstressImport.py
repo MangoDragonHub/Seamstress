@@ -90,6 +90,12 @@ def add_constant(material, value, x, y):
     return expression
 
 
+def map_texture(textures, path):
+    if not path:
+        return None
+    return textures.get(os.path.splitext(os.path.basename(path))[0])
+
+
 def build_material(entry, textures):
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     name = entry.get("name", "Material")
@@ -103,30 +109,35 @@ def build_material(entry, textures):
         return None
 
     library = unreal.MaterialEditingLibrary
-    texture_path = entry.get("texture") or ""
-    texture = None
-    if texture_path:
-        texture = textures.get(os.path.splitext(os.path.basename(texture_path))[0])
-        if texture is None:
-            warn(f"Texture '{texture_path}' is missing; '{name}' uses its plain colour.")
+    repeat = float(entry.get("repeat", 1))
+    uvs = None
+    if abs(repeat - 1.0) > 1e-4:
+        uvs = library.create_material_expression(
+            material, unreal.MaterialExpressionTextureCoordinate, -900, 0)
+        uvs.u_tiling = repeat
+        uvs.v_tiling = repeat
 
-    if texture:
+    def add_sample(texture, x, y, sampler_name):
         sample = library.create_material_expression(
-            material, unreal.MaterialExpressionTextureSample, -600, 0)
+            material, unreal.MaterialExpressionTextureSample, x, y)
         sample.texture = texture
-        try:
-            sample.sampler_type = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
-        except Exception:
-            pass
-        repeat = float(entry.get("repeat", 1))
-        if abs(repeat - 1.0) > 1e-4:
-            uvs = library.create_material_expression(
-                material, unreal.MaterialExpressionTextureCoordinate, -800, 0)
-            uvs.u_tiling = repeat
-            uvs.v_tiling = repeat
+        if sampler_name:
+            try:
+                sample.sampler_type = getattr(unreal.MaterialSamplerType, sampler_name)
+            except Exception:
+                pass
+        if uvs:
             library.connect_material_expressions(uvs, "", sample, "UVs")
+        return sample
+
+    base_texture = map_texture(textures, entry.get("texture") or "")
+    if (entry.get("texture") or "") and base_texture is None:
+        warn(f"Texture '{entry.get('texture')}' is missing; '{name}' uses its plain colour.")
+
+    base_sample = add_sample(base_texture, -600, 0, "SAMPLERTYPE_COLOR") if base_texture else None
+    if base_sample:
         library.connect_material_property(
-            sample, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+            base_sample, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     else:
         colour = library.create_material_expression(
             material, unreal.MaterialExpressionConstant3Vector, -600, 0)
@@ -138,22 +149,64 @@ def build_material(entry, textures):
         library.connect_material_property(
             colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    metallic = add_constant(material, entry.get("metallic", 0), -600, 160)
-    library.connect_material_property(
-        metallic, "", unreal.MaterialProperty.MP_METALLIC)
-    roughness = add_constant(material, entry.get("roughness", 0.5), -600, 240)
-    library.connect_material_property(
-        roughness, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    normal_texture = map_texture(textures, entry.get("normalTexture") or "")
+    if entry.get("normalTexture") and normal_texture is None:
+        warn(f"Normal map '{entry.get('normalTexture')}' is missing.")
+    if normal_texture:
+        normal_sample = add_sample(normal_texture, -600, -100, "SAMPLERTYPE_NORMAL")
+        library.connect_material_property(
+            normal_sample, "RGB", unreal.MaterialProperty.MP_NORMAL)
 
+    metallic_texture = map_texture(textures, entry.get("metallicTexture") or "")
+    if metallic_texture:
+        metallic_sample = add_sample(metallic_texture, -600, 160, "SAMPLERTYPE_LINEAR_GRAYSCALE")
+        library.connect_material_property(
+            metallic_sample, "R", unreal.MaterialProperty.MP_METALLIC)
+    else:
+        metallic = add_constant(material, entry.get("metallic", 0), -600, 160)
+        library.connect_material_property(
+            metallic, "", unreal.MaterialProperty.MP_METALLIC)
+
+    roughness_texture = map_texture(textures, entry.get("roughnessTexture") or "")
+    if roughness_texture:
+        roughness_sample = add_sample(roughness_texture, -600, 240, "SAMPLERTYPE_LINEAR_GRAYSCALE")
+        library.connect_material_property(
+            roughness_sample, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+    else:
+        roughness = add_constant(material, entry.get("roughness", 0.5), -600, 240)
+        library.connect_material_property(
+            roughness, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    opacity_texture = map_texture(textures, entry.get("opacityTexture") or "")
+    if entry.get("opacityTexture") and opacity_texture is None:
+        warn(f"Opacity map '{entry.get('opacityTexture')}' is missing.")
     opacity = max(0.0, min(1.0, float(entry.get("opacity", 1))))
+    opacity_parts = []
+    if base_sample and entry.get("baseAlpha"):
+        opacity_parts.append((base_sample, "A"))
+    if opacity_texture:
+        opacity_sample = add_sample(opacity_texture, -600, 320, "SAMPLERTYPE_LINEAR_GRAYSCALE")
+        opacity_parts.append((opacity_sample, "A" if entry.get("opacityChannel") == "A" else "R"))
     if opacity < 0.999:
+        opacity_parts.append((add_constant(material, opacity, -600, 400), ""))
+
+    transparent = opacity < 0.999 or opacity_texture is not None or bool(entry.get("baseAlpha"))
+    if transparent:
         try:
             material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         except Exception:
             warn(f"Could not set '{name}' to translucent.")
-        alpha = add_constant(material, opacity, -600, 320)
+
+    if opacity_parts:
+        expression, output = opacity_parts[0]
+        for index, (part, part_output) in enumerate(opacity_parts[1:]):
+            multiply = library.create_material_expression(
+                material, unreal.MaterialExpressionMultiply, -350 + index * 40, 320)
+            library.connect_material_expressions(expression, output, multiply, "A")
+            library.connect_material_expressions(part, part_output, multiply, "B")
+            expression, output = multiply, ""
         library.connect_material_property(
-            alpha, "", unreal.MaterialProperty.MP_OPACITY)
+            expression, output, unreal.MaterialProperty.MP_OPACITY)
 
     try:
         material.set_editor_property("two_sided", True)

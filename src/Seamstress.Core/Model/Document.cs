@@ -47,6 +47,9 @@ public sealed class Document
 
     public FabricMaterial? FindMaterial(string? id) => Materials.FirstOrDefault(m => m.Id == id);
 
+    public InternalLine? FindInternalLine(string? pieceId, string? lineId)
+        => FindPiece(pieceId)?.FindInternalLine(lineId);
+
     public IEnumerable<PatternPiece> AllPieces() => Garments.SelectMany(g => g.Pieces);
 
     /// <summary>Returns a name not yet used by any garment, group or piece.</summary>
@@ -120,8 +123,11 @@ public sealed class Garment
     /// <summary>When set, this garment is also simulated while another garment is the active one.</summary>
     public bool SimulateWithOthers { get; set; }
 
-    /// <summary>Target edge length of the simulation mesh in centimetres. Smaller means more faces.</summary>
+    /// <summary>Base target edge length of the simulation mesh in centimetres, before subdivision. Smaller means more faces.</summary>
     public float ParticleDistance { get; set; } = 2.0f;
+
+    /// <summary>Whether the simulation mesh is subdivided once, halving its target edge length.</summary>
+    public bool Subdivided { get; set; }
 
     public float Inflation { get; set; }
 
@@ -148,6 +154,15 @@ public sealed class Garment
     public List<Seam> Seams { get; set; } = new();
 
     /// <summary>
+    /// The vertical line the linked pieces of this garment are mirrored across, in pattern-space centimetres. Null until
+    /// a symmetry link is made.
+    /// </summary>
+    public float? SymmetryAxisX { get; set; }
+
+    /// <summary>Pairs of pieces that are kept as mirror images of each other while either one is edited.</summary>
+    public List<SymmetryLink> SymmetryLinks { get; set; } = new();
+
+    /// <summary>
     /// Ids of groups and pieces in the order the layers panel lists them among their siblings. Layers missing from it
     /// (new ones, or everything in files saved before layers could be reordered) follow the listed ones, groups first.
     /// </summary>
@@ -161,6 +176,7 @@ public sealed class Garment
         Expanded = Expanded,
         SimulateWithOthers = SimulateWithOthers,
         ParticleDistance = ParticleDistance,
+        Subdivided = Subdivided,
         Inflation = Inflation,
         Thickness = Thickness,
         Topology = Topology,
@@ -168,14 +184,24 @@ public sealed class Garment
         Groups = Groups.Select(g => g.Clone()).ToList(),
         Pieces = Pieces.Select(p => p.Clone()).ToList(),
         Seams = Seams.Select(s => s.Clone()).ToList(),
+        SymmetryAxisX = SymmetryAxisX,
+        SymmetryLinks = SymmetryLinks.Select(l => l.Clone()).ToList(),
         LayerOrder = new List<string>(LayerOrder),
     };
 
     public PatternPiece? FindPiece(string? id) => Pieces.FirstOrDefault(p => p.Id == id);
     public LayerGroup? FindGroup(string? id) => Groups.FirstOrDefault(g => g.Id == id);
 
+    /// <summary>The symmetry link whose either side is <paramref name="pieceId"/>, or null.</summary>
+    public SymmetryLink? FindSymmetryLink(string? pieceId)
+        => pieceId == null ? null : SymmetryLinks.FirstOrDefault(l => l.SourceId == pieceId || l.MirrorId == pieceId);
+
     public float EffectiveParticleDistance(PatternPiece piece)
         => Math.Clamp(piece.ParticleDistance ?? ParticleDistance, 0.3f, 20f);
+
+    /// <summary>Target edge length of the simulation mesh after subdivision, in centimetres.</summary>
+    public float EffectiveMeshDistance(PatternPiece piece)
+        => EffectiveParticleDistance(piece) / (Subdivided ? 2f : 1f);
 
     /// <summary>Collision thickness used by the solver for one of this garment's pieces, in millimetres.</summary>
     public float EffectiveThicknessMm(PatternPiece piece)
@@ -274,6 +300,22 @@ public sealed class PatternPoint
     public PatternPoint Clone() => (PatternPoint)MemberwiseClone();
 }
 
+/// <summary>
+/// An open polyline drawn inside a pattern piece. Its segments use the same quadratic-curve convention as outline
+/// edges: a point's <see cref="PatternPoint.Curve"/> bends the segment that starts at it.
+/// </summary>
+public sealed class InternalLine
+{
+    public string Id { get; set; } = Document.NewId();
+    public List<PatternPoint> Points { get; set; } = new();
+
+    public InternalLine Clone() => new()
+    {
+        Id = Id,
+        Points = Points.Select(p => p.Clone()).ToList(),
+    };
+}
+
 /// <summary>Where a flat piece is placed around the avatar before simulation.</summary>
 public sealed class Placement
 {
@@ -319,6 +361,13 @@ public sealed class PatternPiece
     /// </summary>
     public List<List<PatternPoint>> Holes { get; set; } = new();
 
+    /// <summary>
+    /// Lines drawn inside the piece, open polylines in local centimetres. They are not part of the outline; the mesh
+    /// is split along them so they can be sewn to another internal line or to a boundary edge, forming darts, tucks
+    /// and gathers.
+    /// </summary>
+    public List<InternalLine> InternalLines { get; set; } = new();
+
     public Placement Placement { get; set; } = new();
     public FabricPhysics Physics { get; set; } = new();
     public string? MaterialId { get; set; }
@@ -358,6 +407,7 @@ public sealed class PatternPiece
         Origin = Origin,
         Points = Points.Select(p => p.Clone()).ToList(),
         Holes = Holes.Select(h => h.Select(p => p.Clone()).ToList()).ToList(),
+        InternalLines = InternalLines.Select(l => l.Clone()).ToList(),
         Placement = Placement.Clone(),
         Physics = Physics.Clone(),
         MaterialId = MaterialId,
@@ -430,6 +480,9 @@ public sealed class PatternPiece
     /// <summary>True when point (or edge) <paramref name="index"/> is part of a hole rather than the outline.</summary>
     public bool InHole(int index) => index >= Points.Count;
 
+    public InternalLine? FindInternalLine(string? id)
+        => id == null ? null : InternalLines.FirstOrDefault(l => l.Id == id);
+
     public IEnumerable<PatternPoint> AllPoints() => Holes.Aggregate((IEnumerable<PatternPoint>)Points, (all, hole) => all.Concat(hole));
 
     public void ClearDrape()
@@ -451,6 +504,11 @@ public sealed class EdgeRef
     public string PieceId { get; set; } = "";
     public int Edge { get; set; }
 
+    /// <summary>When set, this refers to an internal line instead of a boundary edge; <see cref="Edge"/> is ignored.</summary>
+    public string? LineId { get; set; }
+
+    public bool IsLine => LineId != null;
+
     public EdgeRef() { }
     public EdgeRef(string pieceId, int edge)
     {
@@ -458,8 +516,11 @@ public sealed class EdgeRef
         Edge = edge;
     }
 
-    public EdgeRef Clone() => new(PieceId, Edge);
-    public bool Matches(string pieceId, int edge) => PieceId == pieceId && Edge == edge;
+    public static EdgeRef InternalLine(string pieceId, string lineId) => new() { PieceId = pieceId, Edge = -1, LineId = lineId };
+
+    public EdgeRef Clone() => new(PieceId, Edge) { LineId = LineId };
+    public bool Matches(string pieceId, int edge) => !IsLine && PieceId == pieceId && Edge == edge;
+    public bool MatchesLine(string pieceId, string lineId) => IsLine && PieceId == pieceId && LineId == lineId;
 }
 
 /// <summary>Sews edge <see cref="A"/> to edge <see cref="B"/>.</summary>
@@ -476,6 +537,18 @@ public sealed class Seam
     public bool Reversed { get; set; }
 
     public Seam Clone() => new() { Id = Id, A = A.Clone(), B = B.Clone(), Reversed = Reversed };
+}
+
+/// <summary>
+/// Two pieces that are mirror images across their garment's <see cref="Garment.SymmetryAxisX"/>. Edits to either piece
+/// are mirrored to the other; the ids identify the piece that was mirrored when the link was made and its copy.
+/// </summary>
+public sealed class SymmetryLink
+{
+    public string SourceId { get; set; } = "";
+    public string MirrorId { get; set; } = "";
+
+    public SymmetryLink Clone() => new() { SourceId = SourceId, MirrorId = MirrorId };
 }
 
 public sealed class FabricPhysics
@@ -564,7 +637,22 @@ public sealed class FabricMaterial
     /// <summary>Absolute path of the base colour texture, or null.</summary>
     public string? Texture { get; set; }
 
-    /// <summary>How many times the texture repeats across the UV square.</summary>
+    /// <summary>Absolute path of the normal map, or null.</summary>
+    public string? NormalTexture { get; set; }
+
+    /// <summary>Absolute path of the roughness map, or null.</summary>
+    public string? RoughnessTexture { get; set; }
+
+    /// <summary>Absolute path of the metallic map, or null.</summary>
+    public string? MetallicTexture { get; set; }
+
+    /// <summary>
+    /// Absolute path of the opacity map, or null. Its value multiplies the material opacity and the base texture's
+    /// own alpha, so an already transparent diffuse texture stays transparent.
+    /// </summary>
+    public string? OpacityTexture { get; set; }
+
+    /// <summary>How many times the textures repeat across the UV square.</summary>
     public float Repeat { get; set; } = 1f;
 
     public float Roughness { get; set; } = 0.8f;

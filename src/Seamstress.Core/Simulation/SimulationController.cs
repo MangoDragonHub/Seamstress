@@ -14,6 +14,7 @@ public sealed class SimulationController : IDisposable
     private readonly Func<Avatar?> _avatar;
     private SimulationRunner? _runner;
     private bool _stopping;
+    private PinchSymmetryAxes _pinchSymmetry;
     private readonly HashSet<string> _garments = new();
 
     public SimulationController(Workspace workspace, Func<Avatar?> avatar)
@@ -61,6 +62,7 @@ public sealed class SimulationController : IDisposable
         var obstacles = doc.Garments.Where(g => g.Visible && !simulated.Contains(g)).Select(g => _workspace.MeshFor(g)).ToList();
         var colliders = doc.Colliders.Select(c => c.Clone()).ToList();
         var solver = ClothSolver.Create(active, obstacles, _avatar()?.Sdf, doc.Simulation.Clone(), colliders);
+        solver.SetPinchSymmetry(_pinchSymmetry);
         _garments.Clear();
         foreach (var g in simulated)
             _garments.Add(g.Id);
@@ -93,6 +95,13 @@ public sealed class SimulationController : IDisposable
     public void BeginPinch(System.Numerics.Vector3 point, float radius = 0.05f) => _runner?.Solver.BeginPinch(point, radius);
 
     public void SetPinchRadius(float radius) => _runner?.Solver.SetPinchRadius(radius);
+
+    /// <summary>Chooses which axes Pinch mirrors on. Kept for the next run when no simulation is active.</summary>
+    public void SetPinchSymmetry(PinchSymmetryAxes axes)
+    {
+        _pinchSymmetry = axes;
+        _runner?.Solver.SetPinchSymmetry(axes);
+    }
 
     public int PinchedParticleCount => _runner?.Solver.PinchedParticleCount ?? 0;
 

@@ -31,6 +31,12 @@ public enum PatternTool
 
     /// <summary>Cuts pieces in two along a line drawn across them.</summary>
     Cut,
+
+    /// <summary>Draws an open line inside a piece, which can be sewn like an edge.</summary>
+    InternalLine,
+
+    /// <summary>Sets and drags the garment's vertical symmetry axis, and links selected pieces to mirrored copies.</summary>
+    Symmetry,
 }
 
 /// <summary>
@@ -42,7 +48,7 @@ public sealed class PatternEditor
     private enum Drag
     {
         None, Pieces, Point, Control, Bend, Shape, Uv, PointsMove, PointsRotate, PointsScale, Marquee, Ruler,
-        InsetWidth, Cut, SewBox,
+        InsetWidth, Cut, SewBox, SymmetryAxis,
         ReferenceMove, ReferenceScale, ReferenceRotate,
     }
 
@@ -74,6 +80,8 @@ public sealed class PatternEditor
     private readonly List<Vector2> _draft = new();
     private Vector2? _draftCursor;
     private Vector2 _draftCursorRaw;
+    private string? _linePieceId;
+    private string? _lineProblem;
     private EdgeRef? _hoverEdge;
     private EdgeRef? _pendingEdge;
     private readonly List<EdgeRef> _measured = new();
@@ -100,6 +108,7 @@ public sealed class PatternEditor
     private string _referenceId = "";
     private ReferenceStart _referenceStart;
     private bool _showReferences = true;
+    private bool _mirrorNewPieces;
 
     /// <summary>Raised when something only the 2D view shows (hover, draft shape, tool) changed.</summary>
     public event Action? Changed;
@@ -109,6 +118,9 @@ public sealed class PatternEditor
 
     /// <summary>Raised after Enter in Sew mode, with how many seams were made.</summary>
     public event Action<int>? SewMade;
+
+    /// <summary>Raised after an internal line was added, or with the reason it could not be.</summary>
+    public event Action<string?>? InternalLineMade;
 
     public PatternEditor(Workspace workspace) => _workspace = workspace;
 
@@ -152,11 +164,25 @@ public sealed class PatternEditor
         }
     }
 
+    /// <summary>Whether new pieces drawn with the shape tools get a linked mirrored copy.</summary>
+    public bool MirrorNewPieces
+    {
+        get => _mirrorNewPieces;
+        set
+        {
+            if (_mirrorNewPieces == value)
+                return;
+            _mirrorNewPieces = value;
+            Changed?.Invoke();
+        }
+    }
+
     public EdgeRef? PendingEdge => _pendingEdge;
 
     /// <summary>The edges chosen with a box in Sew mode, ignoring ones that no longer exist.</summary>
     public IReadOnlyList<EdgeRef> SewSelection
-        => _sewEdges.Where(e => Doc.FindPiece(e.PieceId) is { } piece && e.Edge < piece.EdgeCount
+        => _sewEdges.Where(e => Doc.FindPiece(e.PieceId) is { } piece
+            && (e.IsLine ? piece.FindInternalLine(e.LineId) != null : e.Edge >= 0 && e.Edge < piece.EdgeCount)
             && Doc.GarmentOfPiece(e.PieceId) is { } garment && Workspace.IsEffectivelyVisible(garment, piece)).ToList();
 
     /// <summary>Width a band starts out with, in centimetres.</summary>
@@ -240,7 +266,7 @@ public sealed class PatternEditor
                 _rulerEnd = RulerPoint(_dragLast, _rulerTolerance, _rulerStart);
             else if (_drag == Drag.Cut && _dragMoved)
                 _cutEnd = CutPoint(_dragLast, _cutStart);
-            else if (_tool == PatternTool.Polygon && _draft.Count > 0 && _draftCursor != null)
+            else if ((_tool == PatternTool.Polygon || _tool == PatternTool.InternalLine) && _draft.Count > 0 && _draftCursor != null)
                 _draftCursor = PolygonPoint(_draftCursorRaw);
             else
                 return;
@@ -309,6 +335,15 @@ public sealed class PatternEditor
         return a + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * d.Length();
     }
 
+    /// <summary>True when the pointer is on the active garment's vertical symmetry axis.</summary>
+    private bool SymmetryAxisHit(Vector2 world, float tolerance)
+    {
+        if (_uvMode || _workspace.ActiveGarment is not { } garment)
+            return false;
+        float axis = garment.SymmetryAxisX ?? 0;
+        return MathF.Abs(world.X - axis) <= tolerance;
+    }
+
     /// <summary>
     /// Double-click on a piece: switches to Transform Points with every point of the piece selected, so the whole
     /// shape can be moved, turned or scaled. Ctrl or Shift adds them to the points already selected.
@@ -344,6 +379,7 @@ public sealed class PatternEditor
             owner.PointAt(_dragIndex).Position = target;
         else
             owner.PointAt(_dragIndex).Curve = target;
+        _workspace.SyncSymmetry(new[] { owner.Id });
         _workspace.History.NotifyLiveChange();
     }
 
@@ -381,15 +417,16 @@ public sealed class PatternEditor
             PatternTool.TransformPoints => Lang.T("Click a point to select it, Ctrl+click to add, drag a box around several, or double-click a piece for all of its points. Drag an arrow to move them, the ring to rotate them, a box to scale them (Q/W/E/R choose the handles). Hold Shift to snap the moved points to the grid."),
             PatternTool.Sew => _pendingEdge == null
                 ? SewSelection.Count == 0
-                    ? Lang.T("Click the first edge to sew, or drag a box around several edges and press Enter to sew the closest pairs.")
-                    : Lang.F("{0} edges selected; press Enter to sew the closest pairs.", SewSelection.Count)
-                : Lang.T("Click the edge to sew it to. Esc cancels."),
+                    ? Lang.T("Click the first edge or internal line to sew, or drag a box around several and press Enter to sew the closest pairs.")
+                    : Lang.F("{0} edges or lines selected; press Enter to sew the closest pairs.", SewSelection.Count)
+                : Lang.T("Click the edge or internal line to sew it to. Esc cancels."),
             PatternTool.Polygon => _draft.Count == 0 ? Lang.T("Click to place the first corner.") : Lang.T("Click to add corners; click the first corner, double-click or press Enter to finish. Hold Shift to snap the side's angle and length."),
             PatternTool.Rectangle => Lang.T("Drag to draw a rectangular piece. Hold Shift for a square."),
             PatternTool.Ellipse => Lang.T("Drag to draw an elliptical piece. Hold Shift for a circle."),
             PatternTool.Ruler => Lang.T("Drag to measure a distance; the ends catch on pattern points. Hold Shift to keep to 15° steps. Click to clear."),
             PatternTool.InsetBand => Lang.T("Click the edges to cut a band from, on one or more pieces. Drag inward from a chosen edge to set the width (Shift snaps). Enter applies, Esc cancels."),
             PatternTool.Cut => Lang.T("Drag a straight line across the pieces to cut them apart. Hold Shift to keep to 15° steps. Esc cancels."),
+            PatternTool.Symmetry => Lang.T("Click a piece to select it, then Link Selected to make a mirrored linked copy. Drag the dashed axis to move the line the pieces mirror across. Edits made with the other tools stay mirrored."),
             _ => "",
         };
 
@@ -463,6 +500,134 @@ public sealed class PatternEditor
         return best;
     }
 
+    /// <summary>The internal line under a point in pattern space, or null.</summary>
+    public (PatternPiece Piece, InternalLine Line, Vector2 Closest)? HitInternalLine(Vector2 world, float tolerance)
+    {
+        (PatternPiece, InternalLine, Vector2)? best = null;
+        float bestDistance = tolerance;
+        foreach (var (_, piece) in VisiblePieces())
+        {
+            var local = world - piece.Origin;
+            foreach (var line in piece.InternalLines)
+            {
+                var points = Outline.FlattenInternalLine(line);
+                for (int i = 1; i < points.Count; i++)
+                {
+                    float d = Outline.DistanceToSegment(local, points[i - 1], points[i], out float t);
+                    if (d <= bestDistance)
+                    {
+                        bestDistance = d;
+                        best = (piece, line, Vector2.Lerp(points[i - 1], points[i], t));
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>The closest sewable target, either a boundary edge or an internal line.</summary>
+    private (EdgeRef End, float Distance)? HitSewTarget(Vector2 world, float tolerance)
+    {
+        var edge = HitEdge(world, tolerance);
+        var line = HitInternalLine(world, tolerance);
+        if (edge == null && line == null)
+            return null;
+        float edgeDistance = edge is { } e ? Vector2.Distance(world, e.Closest + e.Piece.Origin) : float.MaxValue;
+        float lineDistance = line is { } l ? Vector2.Distance(world, l.Closest + l.Piece.Origin) : float.MaxValue;
+        if (line != null && (edge == null || lineDistance < edgeDistance))
+            return (EdgeRef.InternalLine(line.Value.Piece.Id, line.Value.Line.Id), lineDistance);
+        return (new EdgeRef(edge!.Value.Piece.Id, edge.Value.Edge), edgeDistance);
+    }
+
+    private static bool EndValid(PatternPiece piece, EdgeRef end)
+        => end.IsLine
+            ? piece.FindInternalLine(end.LineId) is { Points.Count: >= 2 }
+            : end.Edge >= 0 && end.Edge < piece.EdgeCount;
+
+    private static Vector2[] EndPoints(PatternPiece piece, EdgeRef end)
+        => end.IsLine && piece.FindInternalLine(end.LineId) is { } line
+            ? Outline.FlattenInternalLine(line).ToArray()
+            : end.Edge >= 0 && end.Edge < piece.EdgeCount
+                ? Outline.FlattenEdge(piece, end.Edge).ToArray()
+                : Array.Empty<Vector2>();
+
+    private static Vector2[] SampleEnd(PatternPiece piece, EdgeRef end, int steps)
+    {
+        var points = EndPoints(piece, end);
+        if (points.Length == 0)
+            return Array.Empty<Vector2>();
+        if (points.Length == 1)
+            return points;
+        var result = new Vector2[steps + 1];
+        result[0] = points[0];
+        result[steps] = points[^1];
+        var cumulative = new float[points.Length];
+        for (int i = 1; i < points.Length; i++)
+            cumulative[i] = cumulative[i - 1] + Vector2.Distance(points[i - 1], points[i]);
+        float total = cumulative[^1];
+        int seg = 1;
+        for (int i = 1; i < steps; i++)
+        {
+            float target = total * i / steps;
+            while (seg < points.Length - 1 && cumulative[seg] < target)
+                seg++;
+            float span = cumulative[seg] - cumulative[seg - 1];
+            result[i] = Vector2.Lerp(points[seg - 1], points[seg], span > 1e-9f ? (target - cumulative[seg - 1]) / span : 0);
+        }
+        return result;
+    }
+
+    private static float EndLength(PatternPiece piece, EdgeRef end)
+    {
+        var points = EndPoints(piece, end);
+        float length = 0;
+        for (int i = 1; i < points.Length; i++)
+            length += Vector2.Distance(points[i - 1], points[i]);
+        return length;
+    }
+
+    private static Vector2 EndMiddle(PatternPiece piece, EdgeRef end)
+    {
+        var points = EndPoints(piece, end);
+        if (points.Length == 0)
+            return Vector2.Zero;
+        if (points.Length == 1)
+            return points[0];
+        float total = 0;
+        for (int i = 1; i < points.Length; i++)
+            total += Vector2.Distance(points[i - 1], points[i]);
+        float walked = 0;
+        for (int i = 1; i < points.Length; i++)
+        {
+            float segment = Vector2.Distance(points[i - 1], points[i]);
+            if (walked + segment >= total / 2 && segment > 1e-9f)
+                return Vector2.Lerp(points[i - 1], points[i], (total / 2 - walked) / segment);
+            walked += segment;
+        }
+        return points[^1];
+    }
+
+    private static bool EndInRect(PatternPiece piece, EdgeRef end, Vector2 lo, Vector2 hi)
+    {
+        if (!end.IsLine)
+            return EdgeInRect(piece, end.Edge, lo, hi);
+        var points = EndPoints(piece, end);
+        static bool Inside(Vector2 p, Vector2 lo, Vector2 hi)
+            => p.X >= lo.X && p.X <= hi.X && p.Y >= lo.Y && p.Y <= hi.Y;
+        for (int i = 1; i < points.Length; i++)
+        {
+            var a = points[i - 1] + piece.Origin;
+            var b = points[i] + piece.Origin;
+            if (Inside(a, lo, hi) || Inside(b, lo, hi)
+                || SegmentsCross(a, b, lo, new Vector2(hi.X, lo.Y))
+                || SegmentsCross(a, b, new Vector2(hi.X, lo.Y), hi)
+                || SegmentsCross(a, b, hi, new Vector2(lo.X, hi.Y))
+                || SegmentsCross(a, b, new Vector2(lo.X, hi.Y), lo))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>True when any part of an edge lies inside the axis-aligned box (world coordinates).</summary>
     private static bool EdgeInRect(PatternPiece piece, int edge, Vector2 lo, Vector2 hi)
     {
@@ -510,6 +675,11 @@ public sealed class PatternEditor
         return null;
     }
 
+    private static bool SameEnd(EdgeRef? a, EdgeRef? b)
+        => a == null ? b == null
+            : b != null && a.PieceId == b.PieceId
+              && (a.IsLine ? b.IsLine && a.LineId == b.LineId : !b.IsLine && a.Edge == b.Edge);
+
     private static Vector2 EdgeMiddle(PatternPiece piece, int edge)
     {
         var pts = Outline.SampleEdge(piece, edge, 2);
@@ -526,7 +696,9 @@ public sealed class PatternEditor
                 var b = garment.FindPiece(seam.B.PieceId);
                 if (a == null || b == null || !Workspace.IsEffectivelyVisible(garment, a) || !Workspace.IsEffectivelyVisible(garment, b))
                     continue;
-                if (Outline.DistanceToSegment(world, EdgeMiddle(a, seam.A.Edge), EdgeMiddle(b, seam.B.Edge), out _) <= tolerance)
+                if (!EndValid(a, seam.A) || !EndValid(b, seam.B))
+                    continue;
+                if (Outline.DistanceToSegment(world, EndMiddle(a, seam.A), EndMiddle(b, seam.B), out _) <= tolerance)
                     return seam;
             }
         }
@@ -784,6 +956,7 @@ public sealed class PatternEditor
 
     private void ApplyPoints(Func<Vector2, Vector2> transform)
     {
+        var edited = new HashSet<string>();
         foreach (var start in _pointStarts)
         {
             if (Doc.FindPiece(start.PieceId) is not { } piece || start.Index >= piece.PointCount)
@@ -792,7 +965,9 @@ public sealed class PatternEditor
             point.Position = transform(start.World) - piece.Origin;
             if (start.MoveCurve && start.Curve is { } curve)
                 point.Curve = transform(curve) - piece.Origin;
+            edited.Add(piece.Id);
         }
+        _workspace.SyncSymmetry(edited);
         _workspace.History.NotifyLiveChange();
     }
 
@@ -897,6 +1072,7 @@ public sealed class PatternEditor
             if (_pieceStarts.TryGetValue(piece.Id, out var start))
                 piece.Origin = start + offset;
         }
+        _workspace.SyncSymmetryLayout(_pieceStarts.Keys.ToList());
         _workspace.History.NotifyLiveChange();
     }
 
@@ -956,8 +1132,13 @@ public sealed class PatternEditor
                     // An edge is hit a little outside the piece too, so it can be clicked to read its length.
                     var edge = HitEdge(world, tolerance);
                     var piece = HitPiece(world) ?? edge?.Piece;
+                    var internalLine = piece == null ? null : HitInternalLine(world, tolerance);
                     var seam = piece == null || !_workspace.SelectedPieces.Contains(piece.Id) ? HitSeam(world, tolerance) : null;
-                    if (seam != null)
+                    if (internalLine is { } chosenLine)
+                    {
+                        _workspace.SelectInternalLine(chosenLine.Piece.Id, chosenLine.Line.Id);
+                    }
+                    else if (seam != null)
                     {
                         _workspace.SelectSeam(seam.Id);
                     }
@@ -1051,8 +1232,8 @@ public sealed class PatternEditor
                 break;
             case PatternTool.Sew:
                 {
-                    var edge = HitEdge(world, tolerance);
-                    if (edge == null)
+                    var target = HitSewTarget(world, tolerance);
+                    if (target == null)
                     {
                         if (HitSeam(world, tolerance) is { } seam)
                         {
@@ -1069,20 +1250,41 @@ public sealed class PatternEditor
                         break;
                     }
                     _sewEdges.Clear();
-                    var hit = new EdgeRef(edge.Value.Piece.Id, edge.Value.Edge);
+                    var hit = target.Value.End;
                     if (_pendingEdge == null)
                     {
                         _pendingEdge = hit;
                     }
                     else
                     {
-                        if (!(hit.PieceId == _pendingEdge.PieceId && hit.Edge == _pendingEdge.Edge))
+                        bool same = hit.PieceId == _pendingEdge.PieceId
+                            && (hit.IsLine ? _pendingEdge.IsLine && hit.LineId == _pendingEdge.LineId
+                                           : !_pendingEdge.IsLine && hit.Edge == _pendingEdge.Edge);
+                        if (!same)
                             _workspace.AddSeam(_pendingEdge, hit);
                         _pendingEdge = null;
                     }
                     Changed?.Invoke();
                     break;
                 }
+            case PatternTool.Symmetry:
+                if (HitPiece(world) is { } symmetryPiece)
+                {
+                    _workspace.SelectPiece(symmetryPiece.Id, additive);
+                    Measure();
+                    Changed?.Invoke();
+                    break;
+                }
+                if (SymmetryAxisHit(world, tolerance))
+                {
+                    _drag = Drag.SymmetryAxis;
+                    Changed?.Invoke();
+                    break;
+                }
+                _workspace.ClearSelection();
+                Measure();
+                Changed?.Invoke();
+                break;
             case PatternTool.Polygon:
                 {
                     if (_draft.Count >= 3 && Vector2.Distance(_draft[0], world) <= tolerance * 1.5f)
@@ -1110,6 +1312,32 @@ public sealed class PatternEditor
                 _drag = Drag.Ruler;
                 Changed?.Invoke();
                 break;
+            case PatternTool.InternalLine:
+                {
+                    var owner = HitPiece(world);
+                    if (owner == null)
+                    {
+                        _lineProblem = _draft.Count == 0
+                            ? Lang.T("Start the internal line inside a piece.")
+                            : Lang.T("An internal line must stay inside one piece.");
+                        Changed?.Invoke();
+                        break;
+                    }
+                    if (_draft.Count > 0 && owner.Id != _linePieceId)
+                    {
+                        _lineProblem = Lang.T("An internal line must stay inside one piece.");
+                        Changed?.Invoke();
+                        break;
+                    }
+                    _linePieceId = owner.Id;
+                    _lineProblem = null;
+                    var corner = _draft.Count == 0 ? world : PolygonPoint(world);
+                    _draft.Add(corner);
+                    _draftCursorRaw = world;
+                    _draftCursor = corner;
+                    Changed?.Invoke();
+                    break;
+                }
         }
     }
 
@@ -1136,6 +1364,7 @@ public sealed class PatternEditor
                 case Drag.ReferenceMove: _workspace.History.Begin(Lang.T("Move reference image")); break;
                 case Drag.ReferenceScale: _workspace.History.Begin(Lang.T("Scale reference image")); break;
                 case Drag.ReferenceRotate: _workspace.History.Begin(Lang.T("Rotate reference image")); break;
+                case Drag.SymmetryAxis: _workspace.History.Begin(Lang.T("Move symmetry axis")); break;
             }
         }
         _dragLast = world;
@@ -1161,6 +1390,7 @@ public sealed class PatternEditor
                     var a = Outline.EdgeStart(bent, _dragIndex);
                     var b = Outline.EdgeEnd(bent, _dragIndex);
                     bent.PointAt(_dragIndex).Curve = 2 * (world - bent.Origin) - (a + b) / 2;
+                    _workspace.SyncSymmetry(new[] { bent.Id });
                     _workspace.History.NotifyLiveChange();
                 }
                 return;
@@ -1234,11 +1464,19 @@ public sealed class PatternEditor
             case Drag.ReferenceRotate:
                 RotateReference(world);
                 return;
+            case Drag.SymmetryAxis:
+                if (_workspace.ActiveGarment is { } symmetryGarment)
+                {
+                    float axis = _constrain ? SnapToGrid(world).X : world.X;
+                    _workspace.SetSymmetryAxis(symmetryGarment.Id, axis, live: true);
+                    _workspace.History.NotifyLiveChange();
+                }
+                return;
         }
 
         if (_uvMode)
             return;
-        if (_tool == PatternTool.Polygon && _draft.Count > 0)
+        if ((_tool == PatternTool.Polygon || _tool == PatternTool.InternalLine) && _draft.Count > 0)
         {
             _draftCursorRaw = world;
             _draftCursor = PolygonPoint(world);
@@ -1246,9 +1484,10 @@ public sealed class PatternEditor
         }
         else if (_tool is PatternTool.Sew or PatternTool.EditPoints or PatternTool.InsetBand)
         {
-            var edge = HitEdge(world, tolerance);
-            var hover = edge == null ? null : new EdgeRef(edge.Value.Piece.Id, edge.Value.Edge);
-            if (hover?.PieceId != _hoverEdge?.PieceId || hover?.Edge != _hoverEdge?.Edge)
+            EdgeRef? hover = _tool == PatternTool.Sew
+                ? HitSewTarget(world, tolerance)?.End
+                : HitEdge(world, tolerance) is { } edge ? new EdgeRef(edge.Piece.Id, edge.Edge) : null;
+            if (!SameEnd(hover, _hoverEdge))
             {
                 _hoverEdge = hover;
                 Changed?.Invoke();
@@ -1305,6 +1544,7 @@ public sealed class PatternEditor
             case Drag.ReferenceMove:
             case Drag.ReferenceScale:
             case Drag.ReferenceRotate:
+            case Drag.SymmetryAxis:
                 if (_dragMoved)
                     _workspace.History.Commit();
                 break;
@@ -1341,6 +1581,14 @@ public sealed class PatternEditor
                                     continue;
                                 if (!_sewEdges.Any(s => s.Matches(piece.Id, e)))
                                     _sewEdges.Add(new EdgeRef(piece.Id, e));
+                            }
+                            foreach (var line in piece.InternalLines)
+                            {
+                                var lineEnd = EdgeRef.InternalLine(piece.Id, line.Id);
+                                if (!EndInRect(piece, lineEnd, lo, hi))
+                                    continue;
+                                if (!_sewEdges.Any(s => s.MatchesLine(piece.Id, line.Id)))
+                                    _sewEdges.Add(lineEnd);
                             }
                         }
                     }
@@ -1384,7 +1632,7 @@ public sealed class PatternEditor
                     var outline = _draft.ToList();
                     _draft.Clear();
                     if (_dragMoved && outline.Count >= 3)
-                        _workspace.AddPiece(outline, _tool == PatternTool.Rectangle ? Lang.N("Rectangle") : Lang.N("Ellipse"));
+                        _workspace.AddPiece(outline, _tool == PatternTool.Rectangle ? Lang.N("Rectangle") : Lang.N("Ellipse"), _mirrorNewPieces);
                     Changed?.Invoke();
                     break;
                 }
@@ -1395,12 +1643,15 @@ public sealed class PatternEditor
     {
         if (_uvMode)
             return;
-        if (_tool == PatternTool.Polygon)
+        if (_tool is PatternTool.Polygon or PatternTool.InternalLine)
         {
             // The first click of the double-click already added a corner; drop it if it duplicates the previous one.
             if (_draft.Count >= 2 && Vector2.Distance(_draft[^1], _draft[^2]) <= tolerance)
                 _draft.RemoveAt(_draft.Count - 1);
-            FinishPolygon();
+            if (_tool == PatternTool.Polygon)
+                FinishPolygon();
+            else
+                FinishInternalLine();
         }
         else if (_tool == PatternTool.EditPoints && HitPoint(world, tolerance) == null && HitEdge(world, tolerance) is { } edge)
         {
@@ -1422,7 +1673,33 @@ public sealed class PatternEditor
         _draft.Clear();
         _draftCursor = null;
         if (outline.Count >= 3)
-            _workspace.AddPiece(outline, Lang.N("Piece"));
+            _workspace.AddPiece(outline, Lang.N("Piece"), _mirrorNewPieces);
+        Changed?.Invoke();
+    }
+
+    private void FinishInternalLine()
+    {
+        var drafted = _draft.ToList();
+        _draft.Clear();
+        _draftCursor = null;
+        var piece = Doc.FindPiece(_linePieceId);
+        string? problem = null;
+        if (piece != null && drafted.Count >= 2)
+        {
+            var local = drafted.Select(p => new PatternPoint { Position = p - piece.Origin }).ToList();
+            _ = _workspace.AddInternalLine(piece.Id, local, out problem);
+        }
+        else if (piece == null)
+        {
+            problem = Lang.T("Start the internal line inside a piece.");
+        }
+        else
+        {
+            problem = Lang.T("Draw the internal line inside a piece.");
+        }
+        _linePieceId = null;
+        _lineProblem = problem;
+        InternalLineMade?.Invoke(problem);
         Changed?.Invoke();
     }
 
@@ -1459,18 +1736,20 @@ public sealed class PatternEditor
         {
             var a = edges[i];
             var pa = Doc.FindPiece(a.PieceId);
-            if (pa == null || a.Edge >= pa.EdgeCount)
+            if (pa == null || !EndValid(pa, a))
                 continue;
             for (int j = i + 1; j < edges.Count; j++)
             {
                 var b = edges[j];
                 var pb = Doc.FindPiece(b.PieceId);
-                if (pb == null || b.Edge >= pb.EdgeCount)
+                if (pb == null || !EndValid(pb, b))
                     continue;
-                if (pa.Id == pb.Id && ShareEndpoint(pa, a.Edge, pb, b.Edge))
+                if (!a.IsLine && !b.IsLine && pa.Id == pb.Id && ShareEndpoint(pa, a.Edge, pb, b.Edge))
                     continue;
-                var alongA = Outline.SampleEdge(pa, a.Edge, steps);
-                var alongB = Outline.SampleEdge(pb, b.Edge, steps);
+                var alongA = SampleEnd(pa, a, steps);
+                var alongB = SampleEnd(pb, b, steps);
+                if (alongA.Length == 0 || alongB.Length == 0)
+                    continue;
                 float same = 0, opposite = 0;
                 for (int k = 0; k <= steps; k++)
                 {
@@ -1511,6 +1790,8 @@ public sealed class PatternEditor
     {
         if (_tool == PatternTool.Polygon && _draft.Count >= 3)
             FinishPolygon();
+        else if (_tool == PatternTool.InternalLine && _draft.Count >= 2)
+            FinishInternalLine();
         else if (_tool == PatternTool.InsetBand)
             ApplyInset();
         else if (_tool == PatternTool.Sew)
@@ -1525,6 +1806,8 @@ public sealed class PatternEditor
         _drag = Drag.None;
         _draft.Clear();
         _draftCursor = null;
+        _linePieceId = null;
+        _lineProblem = null;
         _pendingEdge = null;
         _hoverEdge = null;
         _measured.Clear();
@@ -1688,6 +1971,24 @@ public sealed class PatternEditor
                     }
                     sb.Append(']');
                 }
+                if (!_uvMode && piece.InternalLines.Count > 0)
+                {
+                    sb.Append(",\"internalLines\":[");
+                    for (int l = 0; l < piece.InternalLines.Count; l++)
+                    {
+                        if (l > 0)
+                            sb.Append(',');
+                        var line = piece.InternalLines[l];
+                        bool lineSelected = _workspace.SelectedInternalLine is { } selectedLine
+                            && selectedLine.PieceId == piece.Id && selectedLine.LineId == line.Id;
+                        sb.Append("{\"id\":").Append(Q(line.Id));
+                        sb.Append(",\"selected\":").Append(lineSelected ? "true" : "false");
+                        sb.Append(",\"points\":");
+                        AppendPoints(sb, Outline.FlattenInternalLine(line).Select(p => p + piece.Origin));
+                        sb.Append('}');
+                    }
+                    sb.Append(']');
+                }
                 sb.Append(",\"points\":");
                 AppendPoints(sb, piece.AllPoints().Select(p => Map(p.Position)));
                 var centre = outline.Aggregate(Vector2.Zero, (a, b) => a + b) / outline.Count;
@@ -1727,7 +2028,7 @@ public sealed class PatternEditor
                     string color = SeamColors[colorIndex++ % SeamColors.Length];
                     var a = garment.FindPiece(seam.A.PieceId);
                     var b = garment.FindPiece(seam.B.PieceId);
-                    if (a == null || b == null || seam.A.Edge >= a.EdgeCount || seam.B.Edge >= b.EdgeCount)
+                    if (a == null || b == null || !EndValid(a, seam.A) || !EndValid(b, seam.B))
                         continue;
                     if (!Workspace.IsEffectivelyVisible(garment, a) || !Workspace.IsEffectivelyVisible(garment, b))
                         continue;
@@ -1739,9 +2040,9 @@ public sealed class PatternEditor
                     sb.Append(",\"selected\":").Append(seam.Id == _workspace.SelectedSeamId ? "true" : "false");
                     sb.Append(",\"reversed\":").Append(seam.Reversed ? "true" : "false");
                     sb.Append(",\"a\":");
-                    AppendPoints(sb, Outline.FlattenEdge(a, seam.A.Edge).Select(p => p + a.Origin));
+                    AppendPoints(sb, EndPoints(a, seam.A).Select(p => p + a.Origin));
                     sb.Append(",\"b\":");
-                    AppendPoints(sb, Outline.FlattenEdge(b, seam.B.Edge).Select(p => p + b.Origin));
+                    AppendPoints(sb, EndPoints(b, seam.B).Select(p => p + b.Origin));
                     sb.Append('}');
                 }
             }
@@ -1751,10 +2052,10 @@ public sealed class PatternEditor
         void Edge(string name, EdgeRef? edge)
         {
             var piece = edge == null ? null : Doc.FindPiece(edge.PieceId);
-            if (piece == null || edge!.Edge >= piece.EdgeCount || _uvMode)
+            if (piece == null || !EndValid(piece, edge!) || _uvMode)
                 return;
             sb.Append(",\"").Append(name).Append("\":");
-            AppendPoints(sb, Outline.FlattenEdge(piece, edge.Edge).Select(p => p + piece.Origin));
+            AppendPoints(sb, EndPoints(piece, edge!).Select(p => p + piece.Origin));
         }
         Edge("hover", _hoverEdge);
         Edge("pending", _pendingEdge);
@@ -1768,12 +2069,12 @@ public sealed class PatternEditor
                 bool firstEdge = true;
                 foreach (var edge in chosen)
                 {
-                    if (Doc.FindPiece(edge.PieceId) is not { } piece || edge.Edge >= piece.EdgeCount)
+                    if (Doc.FindPiece(edge.PieceId) is not { } piece || !EndValid(piece, edge))
                         continue;
                     if (!firstEdge)
                         sb.Append(',');
                     firstEdge = false;
-                    AppendPoints(sb, Outline.FlattenEdge(piece, edge.Edge).Select(p => p + piece.Origin));
+                    AppendPoints(sb, EndPoints(piece, edge).Select(p => p + piece.Origin));
                 }
                 sb.Append(']');
             }
@@ -1811,19 +2112,22 @@ public sealed class PatternEditor
             }
             sb.Append(",\"measures\":[");
             bool firstMeasure = true;
-            var seen = new HashSet<(string, int)>();
+            var seen = new HashSet<string>();
             foreach (var edge in edges)
             {
                 var piece = Doc.FindPiece(edge.PieceId);
-                if (piece == null || edge.Edge >= piece.EdgeCount || !seen.Add((edge.PieceId, edge.Edge)))
+                var key = edge.PieceId + "|" + (edge.IsLine ? "line:" + edge.LineId : "edge:" + edge.Edge);
+                if (piece == null || !EndValid(piece, edge) || !seen.Add(key))
                     continue;
-                var at = EdgeMiddle(piece, edge.Edge);
+                var at = EndMiddle(piece, edge);
                 // Towards the middle of the piece; for a hole, away from the hole, where the cloth is.
-                var inward = piece.InHole(edge.Edge)
-                    ? at - piece.Origin - piece.LoopOf(edge.Edge).Loop.Aggregate(Vector2.Zero, (sum, p) => sum + p.Position) / piece.LoopOf(edge.Edge).Loop.Count
-                    : piece.Points.Aggregate(Vector2.Zero, (sum, p) => sum + p.Position) / piece.Points.Count + piece.Origin - at;
+                var centre = piece.Points.Aggregate(Vector2.Zero, (sum, p) => sum + p.Position) / piece.Points.Count + piece.Origin;
+                var inward = edge.IsLine ? centre - at
+                    : piece.InHole(edge.Edge)
+                        ? at - piece.Origin - piece.LoopOf(edge.Edge).Loop.Aggregate(Vector2.Zero, (sum, p) => sum + p.Position) / piece.LoopOf(edge.Edge).Loop.Count
+                        : centre - at;
                 inward = inward.LengthSquared() > 1e-8f ? Vector2.Normalize(inward) : Vector2.Zero;
-                sb.Append(firstMeasure ? "" : ",").Append(inv, $"{at.X:0.###},{at.Y:0.###},{Outline.EdgeLength(piece, edge.Edge):0.###},{inward.X:0.##},{inward.Y:0.##}");
+                sb.Append(firstMeasure ? "" : ",").Append(inv, $"{at.X:0.###},{at.Y:0.###},{EndLength(piece, edge):0.###},{inward.X:0.##},{inward.Y:0.##}");
                 firstMeasure = false;
             }
             sb.Append(']');
@@ -1846,10 +2150,11 @@ public sealed class PatternEditor
 
         if (_draft.Count > 0)
         {
-            var draft = _tool == PatternTool.Polygon && _draftCursor is { } cursor ? _draft.Append(cursor).ToList() : _draft;
+            bool openDraft = _tool is PatternTool.Polygon or PatternTool.InternalLine;
+            var draft = openDraft && _draftCursor is { } cursor ? _draft.Append(cursor).ToList() : _draft;
             sb.Append(",\"draft\":");
             AppendPoints(sb, draft);
-            sb.Append(",\"draftClosed\":").Append(_tool == PatternTool.Polygon ? "false" : "true");
+            sb.Append(",\"draftClosed\":").Append(openDraft ? "false" : "true");
             if (_tool == PatternTool.Ellipse)
             {
                 // An ellipse is measured across, not along its sides.
@@ -1868,6 +2173,12 @@ public sealed class PatternEditor
                     sb.Append(i == 0 ? "" : ",").Append(inv, $"{mid.X:0.###},{mid.Y:0.###},{Vector2.Distance(draft[i], draft[i + 1]):0.###}");
                 }
                 sb.Append(']');
+            }
+            if (_mirrorNewPieces)
+            {
+                float mirrorAxis = _workspace.ActiveGarment?.SymmetryAxisX ?? 0;
+                sb.Append(",\"draftMirror\":");
+                AppendPoints(sb, draft.Select(p => new Vector2(2 * mirrorAxis - p.X, p.Y)));
             }
         }
         // Pictures drawn behind the pattern: position and size in pattern centimetres, centre and Y up.
@@ -1904,6 +2215,21 @@ public sealed class PatternEditor
             max = new Vector2(120, 100);
         }
         sb.Append(inv, $",\"bounds\":[{min.X:0.###},{min.Y:0.###},{max.X:0.###},{max.Y:0.###}]");
+        var activeGarment = _workspace.ActiveGarment;
+        if (!_uvMode && (_mirrorNewPieces || _tool == PatternTool.Symmetry || activeGarment?.SymmetryAxisX is not null))
+        {
+            float symmetryAxis = activeGarment?.SymmetryAxisX ?? 0;
+            sb.Append(inv, $",\"symmetry\":{{\"axis\":{symmetryAxis:0.###},\"mirrorNewPieces\":{(_mirrorNewPieces ? "true" : "false")},\"pairs\":[");
+            int pairs = activeGarment?.SymmetryLinks.Count ?? 0;
+            for (int i = 0; i < pairs; i++)
+            {
+                var link = activeGarment!.SymmetryLinks[i];
+                if (i > 0)
+                    sb.Append(',');
+                sb.Append('[').Append(Q(link.SourceId)).Append(',').Append(Q(link.MirrorId)).Append(']');
+            }
+            sb.Append("]}");
+        }
         sb.Append(",\"hint\":").Append(Q(Hint));
         sb.Append('}');
         return sb.ToString();

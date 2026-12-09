@@ -87,7 +87,7 @@ public sealed partial class ClothSolver : IDisposable
         {
             if (Settings.SelfCollision)
                 FindContacts();
-            _gpu.Step(h, substeps, PinchHandPath(h, substeps));
+            _gpu.Step(h, substeps, PinchHandPath(h, substeps, out int handCount), handCount);
             UsingGpu = true;
             return true;
         }
@@ -104,28 +104,30 @@ public sealed partial class ClothSolver : IDisposable
         }
     }
 
-    /// <summary>The hand position for every substep, so the GPU moves the held patch exactly like ApplyPinch.</summary>
-    private Vector3[] PinchHandPath(float h, int substeps)
+    /// <summary>The hand positions for every substep, so the GPU moves the held patches exactly like ApplyPinch.</summary>
+    private Vector3[] PinchHandPath(float h, int substeps, out int handCount)
     {
-        var path = new Vector3[substeps];
-        if (_pinched.Length == 0)
-        {
-            Array.Fill(path, _pinchHand);
-            return path;
-        }
+        var hands = _pinchHands;
+        handCount = hands.Length;
+        if (handCount == 0)
+            return Array.Empty<Vector3>();
         Vector3 target;
         lock (_pinchGate)
             target = _pinchTarget;
-        var hand = _pinchHand;
+        var path = new Vector3[handCount * substeps];
         float step = PinchMaxSpeed * h;
-        for (int i = 0; i < substeps; i++)
+        for (int k = 0; k < handCount; k++)
         {
-            var toTarget = target - hand;
-            float distance = toTarget.Length();
-            hand = distance <= step ? target : hand + toTarget * (step / distance);
-            path[i] = hand;
+            var hand = hands[k];
+            var handTarget = Reflect(target, hand.Mask, _pinchPlaneY);
+            for (int i = 0; i < substeps; i++)
+            {
+                var toTarget = handTarget - hand.Hand;
+                float distance = toTarget.Length();
+                hand.Hand = distance <= step ? handTarget : hand.Hand + toTarget * (step / distance);
+                path[k * substeps + i] = hand.Hand;
+            }
         }
-        _pinchHand = hand;
         return path;
     }
 
@@ -154,12 +156,13 @@ public sealed partial class ClothSolver : IDisposable
         private readonly GL _gl;
 
         private readonly uint _constraint, _contact, _body, _velocity;
-        private readonly int _cH, _cInvH2, _cClosing, _cGravity, _cHand, _cColorsD, _cColorsS, _cColorsH;
+        private readonly int _cH, _cInvH2, _cClosing, _cGravity, _cColorsD, _cColorsS, _cColorsH;
+        private readonly int _cHandCount, _cPinchStride;
         private readonly int _contactPush;
         private readonly int _bodySdf, _bodyOrigin, _bodyCell, _bodyDim, _bodyHasSdf, _bodyGround;
         private readonly int _velocityInvH, _velocityLast;
 
-        private readonly uint _positions, _previous, _velocityBuffer, _staticA, _staticB, _sewing, _pinch;
+        private readonly uint _positions, _previous, _velocityBuffer, _staticA, _staticB, _sewing, _pinch, _hands;
         private readonly ConstraintSet _distance, _seam, _hinge;
         private readonly uint _contactStart;
         private uint _contacts;
@@ -170,6 +173,7 @@ public sealed partial class ClothSolver : IDisposable
         private readonly bool _hasSdf;
 
         private readonly float[] _posData, _prevData, _velData, _staticAData, _staticBData, _sewingData, _pinchData;
+        private readonly float[] _handsData = new float[MaxPinchHands * 4];
         private bool _stateUploaded;
         private int _readIndex;
         private IntPtr _readFence;
@@ -217,7 +221,8 @@ public sealed partial class ClothSolver : IDisposable
             _cInvH2 = Location(_constraint, "uInvH2");
             _cClosing = Location(_constraint, "uClosing");
             _cGravity = Location(_constraint, "uGravity");
-            _cHand = Location(_constraint, "uHand");
+            _cHandCount = Location(_constraint, "uHandCount");
+            _cPinchStride = Location(_constraint, "uPinchStride");
             _cColorsD = Location(_constraint, "uColorsD");
             _cColorsS = Location(_constraint, "uColorsS");
             _cColorsH = Location(_constraint, "uColorsH");
@@ -237,7 +242,7 @@ public sealed partial class ClothSolver : IDisposable
             _staticAData = new float[_n * 4];
             _staticBData = new float[_n * 4];
             _sewingData = new float[Math.Max(1, solver._sewing.Length)];
-            _pinchData = new float[_n * 4];
+            _pinchData = new float[_n * 4 * MaxPinchHands];
             _contactStartData = new uint[_n + 4];
             int contactCapacity = Math.Max(4, _n * 32);
             _contactData = new float[contactCapacity];
@@ -249,6 +254,7 @@ public sealed partial class ClothSolver : IDisposable
             _staticB = Dynamic(_staticBData.Length);
             _sewing = Dynamic(_sewingData.Length);
             _pinch = Dynamic(_pinchData.Length);
+            _hands = Dynamic(_handsData.Length);
 
             _distance = Colored(solver._ca, solver._cb, solver._rest, solver._compliance);
             _seam = Colored(solver._sa, solver._sb, null, null);
@@ -486,7 +492,7 @@ public sealed partial class ClothSolver : IDisposable
             }
         }
 
-        public void Step(float h, int substeps, Vector3[] hands)
+        public void Step(float h, int substeps, Vector3[] hands, int handCount)
         {
             var timing = System.Diagnostics.Stopwatch.StartNew();
             UploadFrame();
@@ -504,7 +510,20 @@ public sealed partial class ClothSolver : IDisposable
                 _gl.Uniform1(_cInvH2, invH2);
                 _gl.Uniform1(_cClosing, closing);
                 _gl.Uniform3(_cGravity, _gravity);
-                _gl.Uniform3(_cHand, hands[Math.Min(step, hands.Length - 1)]);
+                _gl.Uniform1(_cHandCount, handCount);
+                _gl.Uniform1(_cPinchStride, _n);
+                if (handCount > 0)
+                {
+                    for (int hand = 0; hand < handCount; hand++)
+                    {
+                        var position = hands[hand * substeps + step];
+                        _handsData[4 * hand] = position.X;
+                        _handsData[4 * hand + 1] = position.Y;
+                        _handsData[4 * hand + 2] = position.Z;
+                        _handsData[4 * hand + 3] = 0;
+                    }
+                    Upload(_hands, _handsData.AsSpan(0, handCount * 4));
+                }
                 _gl.Uniform1(_cColorsD, _distance.Colors);
                 _gl.Uniform1(_cColorsS, _seam.Colors);
                 _gl.Uniform1(_cColorsH, _hinge.Colors);
@@ -521,6 +540,7 @@ public sealed partial class ClothSolver : IDisposable
                 Bind(10, _seam.Starts);
                 Bind(11, _hinge.Buffer);
                 Bind(12, _hinge.Starts);
+                Bind(13, _hands);
                 _gl.DispatchCompute(1, 1, 1);
                 _gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit);
 
@@ -595,19 +615,24 @@ public sealed partial class ClothSolver : IDisposable
                 _velData[4 * i + 1] = velocity[i].Y;
                 _velData[4 * i + 2] = velocity[i].Z;
                 _staticBData[4 * i + 1] = _solver._openStitch[i] ? 1 : 0;
-                _pinchData[4 * i] = 0;
-                _pinchData[4 * i + 1] = 0;
-                _pinchData[4 * i + 2] = 0;
-                _pinchData[4 * i + 3] = 0;
             }
-            for (int k = 0; k < _solver._pinched.Length; k++)
+            int handCount = _solver._pinchHands.Length;
+            int pinchStride = _n * 4;
+            if (handCount > 0)
+                Array.Clear(_pinchData, 0, handCount * pinchStride);
+            for (int h = 0; h < handCount; h++)
             {
-                int i = _solver._pinched[k];
-                var offset = _solver._pinchOffset[k];
-                _pinchData[4 * i] = _solver._pinchStrength[k];
-                _pinchData[4 * i + 1] = offset.X;
-                _pinchData[4 * i + 2] = offset.Y;
-                _pinchData[4 * i + 3] = offset.Z;
+                var hand = _solver._pinchHands[h];
+                int handStart = h * pinchStride;
+                for (int k = 0; k < hand.Particles.Length; k++)
+                {
+                    int i = hand.Particles[k];
+                    var offset = hand.Offset[k];
+                    _pinchData[handStart + 4 * i] = hand.Strength[k];
+                    _pinchData[handStart + 4 * i + 1] = offset.X;
+                    _pinchData[handStart + 4 * i + 2] = offset.Y;
+                    _pinchData[handStart + 4 * i + 3] = offset.Z;
+                }
             }
             Array.Clear(_sewingData);
             for (int g = 0; g < _solver._sewing.Length; g++)
@@ -624,7 +649,8 @@ public sealed partial class ClothSolver : IDisposable
             }
             Upload(_staticB, _staticBData);
             Upload(_sewing, _sewingData);
-            Upload(_pinch, _pinchData);
+            if (handCount > 0)
+                Upload(_pinch, _pinchData.AsSpan(0, handCount * pinchStride));
             Upload(_contactStart, _contactStartData);
             int contactFloats = Math.Max(4, _solver._contactCount * 4);
             Upload(_contacts, _contactData.AsSpan(0, contactFloats));
@@ -738,6 +764,7 @@ public sealed partial class ClothSolver : IDisposable
                     DeleteBuffer(_staticB);
                     DeleteBuffer(_sewing);
                     DeleteBuffer(_pinch);
+                    DeleteBuffer(_hands);
                     DeleteBuffer(_distance.Buffer);
                     DeleteBuffer(_distance.Starts);
                     DeleteBuffer(_seam.Buffer);

@@ -203,6 +203,33 @@ public class MeshTests
         garment.Pieces.Add(piece);
         AssertSound(piece, Mesher.Build(garment).Pieces[0]);
     }
+
+    [Fact]
+    public void SubdivisionRefinesTheMeshAndKeepsSeams()
+    {
+        var garment = new Garment { ParticleDistance = 2 };
+        var a = Square(40);
+        var b = Square(25);
+        garment.Pieces.Add(a);
+        garment.Pieces.Add(b);
+        garment.Seams.Add(new Seam { A = new EdgeRef(a.Id, 1), B = new EdgeRef(b.Id, 3) });
+
+        int previous = 0;
+        foreach (bool subdivided in new[] { false, true })
+        {
+            garment.Subdivided = subdivided;
+            Assert.Equal((double)(subdivided ? 1f : 2f), (double)garment.EffectiveMeshDistance(a), 4);
+            var mesh = Mesher.Build(garment);
+            AssertSound(a, mesh.Pieces[0]);
+            AssertSound(b, mesh.Pieces[1]);
+            Assert.Equal(mesh.Pieces[0].EdgeChains[1].Length, mesh.Pieces[1].EdgeChains[3].Length);
+            Assert.Equal(mesh.Pieces[0].EdgeChains[1].Length, mesh.Stitches.Count);
+            int faces = mesh.TriangleCount;
+            if (subdivided)
+                Assert.True(faces > previous * 3, $"{faces} faces subdivided should clearly exceed {previous}");
+            previous = faces;
+        }
+    }
 }
 
 public class QuadTests
@@ -303,6 +330,10 @@ public class DocumentTests
         doc.Garments[0].Thickness = 12.5f;
         doc.Garments[1].SimulateWithOthers = true;
         doc.Materials[0].Texture = "/tmp/some/fabric.png";
+        doc.Materials[0].NormalTexture = "/tmp/some/fabric-normal.png";
+        doc.Materials[0].RoughnessTexture = "/tmp/some/fabric-roughness.png";
+        doc.Materials[0].MetallicTexture = "/tmp/some/fabric-metallic.png";
+        doc.Materials[0].OpacityTexture = "/tmp/some/fabric-opacity.png";
         var mesh = ws.MeshFor(doc.Garments[1]).Pieces[0];
         doc.Garments[1].Pieces[0].Drape = Mesher.Arrange(doc.Garments[1].Pieces[0], mesh).SelectMany(p => new[] { p.X, p.Y, p.Z }).ToArray();
         doc.Garments[1].Pieces[0].DrapeKey = mesh.Key;
@@ -322,7 +353,57 @@ public class DocumentTests
         Assert.Equal(mesh.Key, loaded.Garments[1].Pieces[0].DrapeKey);
         Assert.Equal(new[] { 0, 3, 7 }, loaded.Garments[1].Pieces[0].Pins.OrderBy(i => i));
         Assert.Equal(mesh.Key, loaded.Garments[1].Pieces[0].PinKey);
+        Assert.Equal("/tmp/some/fabric-normal.png", loaded.Materials[0].NormalTexture);
+        Assert.Equal("/tmp/some/fabric-roughness.png", loaded.Materials[0].RoughnessTexture);
+        Assert.Equal("/tmp/some/fabric-metallic.png", loaded.Materials[0].MetallicTexture);
+        Assert.Equal("/tmp/some/fabric-opacity.png", loaded.Materials[0].OpacityTexture);
         Assert.Contains("\"at\": [", json);
+    }
+
+    [Fact]
+    public void MaterialMapsAreUndoable()
+    {
+        var ws = new Workspace();
+        ws.AddTemplate("T-Shirt");
+        ws.SelectPiece(ws.Document.Garments[0].Pieces[0].Id);
+
+        ws.SetMaterialMap("normal", "/tmp/normal.png");
+        ws.SetMaterialMap("roughness", "/tmp/roughness.png");
+        ws.SetMaterialMap("metallic", "/tmp/metallic.png");
+        ws.SetMaterialMap("opacity", "/tmp/opacity.png");
+        var material = ws.Document.Materials[0];
+        Assert.Equal("/tmp/normal.png", material.NormalTexture);
+        Assert.Equal("/tmp/roughness.png", material.RoughnessTexture);
+        Assert.Equal("/tmp/metallic.png", material.MetallicTexture);
+        Assert.Equal("/tmp/opacity.png", material.OpacityTexture);
+
+        ws.History.Undo();
+        Assert.Null(ws.Document.Materials[0].OpacityTexture);
+        ws.History.Redo();
+        Assert.Equal("/tmp/opacity.png", ws.Document.Materials[0].OpacityTexture);
+
+        ws.SetMaterialMap("normal", "");
+        Assert.Null(ws.Document.Materials[0].NormalTexture);
+    }
+
+    [Fact]
+    public void SubdivisionRoundTripsAndUndoes()
+    {
+        var ws = new Workspace();
+        var garment = ws.AddTemplate("Tank Top");
+        int faces = ws.MeshFor(garment).FaceCount;
+
+        ws.SetGarmentSubdivided(garment.Id, true);
+        garment = ws.Document.Garments[0];
+        Assert.True(garment.Subdivided);
+        Assert.True(ws.MeshFor(garment).FaceCount > faces * 3);
+        string json = GarmentFile.Serialize(ws.Document);
+        Assert.Contains("\"subdivided\": true", json);
+        Assert.True(GarmentFile.Deserialize(json).Garments[0].Subdivided);
+
+        ws.History.Undo();
+        Assert.False(ws.Document.Garments[0].Subdivided);
+        Assert.Equal(faces, ws.MeshFor(ws.Document.Garments[0]).FaceCount);
     }
 
     [Fact]
@@ -703,10 +784,27 @@ public class DocumentTests
         Assert.Equal("Num+5", KeyBindings.Normalize("keypad+5"));
         Assert.Equal("Escape", KeyBindings.Normalize("esc"));
         Assert.Equal("", KeyBindings.Normalize("Hyper+X"));
-        // The 3D orbit's mouse gestures are written like keys, with "MouseLeft", "MouseMiddle" or "MouseRight".
+        // The view gestures are written like keys, with mouse buttons and wheel directions.
         Assert.Equal("Ctrl+MouseLeft", KeyBindings.Normalize("ctrl+mouseleft"));
         Assert.Equal("MouseMiddle", KeyBindings.Normalize("MOUSEMIDDLE"));
         Assert.Equal("Shift+MouseRight", KeyBindings.Normalize("shift+mouseright"));
+        Assert.Equal("Wheel", KeyBindings.Normalize("wheel"));
+        Assert.Equal("Shift+WheelUp", KeyBindings.Normalize("shift+wheelup"));
+        Assert.Equal("WheelDown", KeyBindings.Normalize("wheeldown"));
+        Assert.Equal("Ctrl+Wheel", KeyBindings.Normalize("control+wheel"));
+
+        // Matching is exact about the button and modifiers; plain left never navigates or runs a shortcut.
+        Assert.True(KeyBindings.Matches("Ctrl+MouseLeft", "MouseLeft", true, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches("Ctrl+MouseLeft", "MouseLeft", false, false, false, false, 0, 0));
+        Assert.True(KeyBindings.Matches("MouseMiddle", "MouseMiddle", false, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches("MouseLeft", "MouseLeft", false, false, false, false, 0, 0));
+        Assert.True(KeyBindings.Matches("Wheel", "", false, false, false, false, 0, 120));
+        Assert.True(KeyBindings.Matches("WheelUp", "", false, false, false, false, 0, 120));
+        Assert.False(KeyBindings.Matches("WheelUp", "", false, false, false, false, 0, -120));
+        Assert.True(KeyBindings.Matches("WheelDown", "", false, false, false, false, 0, -120));
+        Assert.False(KeyBindings.Matches("Shift+WheelDown", "", false, false, false, false, 0, -120));
+        Assert.True(KeyBindings.Matches("Ctrl+Wheel", "", true, false, false, false, 0, 120));
+        Assert.False(KeyBindings.Matches("Ctrl+Wheel", "", false, false, false, false, 0, 120));
 
         // Every command has a unique id, and the defaults never clash with each other.
         var commands = KeyBindings.Commands;
@@ -746,6 +844,55 @@ public class DocumentTests
     }
 
     [Fact]
+    public void MouseShortcutsCanRunAnyCommandAndViewScopesKeepDefaultsApart()
+    {
+        var commands = KeyBindings.Commands;
+        var chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        var settings = new AppSettings();
+
+        // Mouse buttons can be added to an ordinary command without replacing its keyboard key.
+        chosen["edit.undo"] = new[] { "Ctrl+Z", "MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Equal(new[] { "Ctrl+Z", "MouseMiddle" }, KeyBindings.For(settings, "edit.undo"));
+        Assert.Equal("edit.undo", KeyBindings.GlobalMouseCommand(settings, "MouseMiddle", false, false, false, false));
+        Assert.Contains("MouseMiddle", KeyBindings.GlobalMouseButtons(settings));
+
+        // A second global command on the same button is ambiguous and runs nothing.
+        chosen["edit.redo"] = new[] { "MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Null(KeyBindings.GlobalMouseCommand(settings, "MouseMiddle", false, false, false, false));
+
+        // The button is still reported against the two pan defaults because a global shortcut overlaps both views.
+        var clash = Assert.Single(KeyBindings.Conflicts(chosen));
+        Assert.Equal("MouseMiddle", clash.Key);
+        Assert.Contains("Undo", clash.Commands);
+        Assert.Contains("3D: Pan", clash.Commands);
+        Assert.Contains("2D: Pan", clash.Commands);
+
+        // The same gesture in only the 2D and 3D scopes is not a clash.
+        var defaults = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        Assert.Empty(KeyBindings.Conflicts(defaults));
+
+        // Dolly Zoom accepts both wheel and mouse gestures, so it can keep Ctrl+Wheel and add Ctrl+middle-drag.
+        chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        chosen["view.dolly3d"] = new[] { "Ctrl+Wheel", "Ctrl+MouseMiddle" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Equal(new[] { "Ctrl+Wheel", "Ctrl+MouseMiddle" }, KeyBindings.For(settings, "view.dolly3d"));
+        Assert.True(KeyBindings.Matches(KeyBindings.For(settings, "view.dolly3d"), "MouseMiddle", true, false, false, false, 0, 0));
+        Assert.False(KeyBindings.Matches(KeyBindings.For(settings, "view.dolly3d"), "MouseMiddle", false, false, false, false, 0, 0));
+        Assert.Empty(KeyBindings.Conflicts(chosen));
+
+        // Commands that accept only mouse or wheel input ignore keyboard keys, falling back to their default,
+        // and plain left is never stored.
+        settings.Shortcuts["view.orbit"] = new[] { "G" };
+        Assert.Equal(new[] { "Ctrl+MouseLeft" }, KeyBindings.For(settings, "view.orbit"));
+        chosen = commands.ToDictionary(c => c.Id, c => c.Defaults);
+        chosen["edit.undo"] = new[] { "MouseLeft" };
+        KeyBindings.Save(settings, chosen);
+        Assert.Empty(KeyBindings.For(settings, "edit.undo"));
+    }
+
+    [Fact]
     public void SettingsKeepTheMouseSensitivity()
     {
         string path = Path.Combine(Path.GetTempPath(), "seamstress-sensitivity-" + Guid.NewGuid().ToString("N") + ".json");
@@ -773,6 +920,47 @@ public class DocumentTests
             new AppSettings { PinchRadiusCm = 12.5 }.Save(path);
             Assert.Equal(12.5, AppSettings.Load(path).PinchRadiusCm);
             Assert.Equal(5, AppSettings.Load(Path.Combine(Path.GetTempPath(), "seamstress-missing-" + Guid.NewGuid().ToString("N") + ".json")).PinchRadiusCm);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void SettingsKeepPinchSymmetry()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-symmetry-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var defaults = new AppSettings();
+            Assert.False(defaults.PinchSymmetry);
+            Assert.True(defaults.PinchSymmetryX);
+            Assert.False(defaults.PinchSymmetryY);
+            Assert.False(defaults.PinchSymmetryZ);
+
+            new AppSettings { PinchSymmetry = true, PinchSymmetryX = false, PinchSymmetryY = true, PinchSymmetryZ = true }.Save(path);
+            var loaded = AppSettings.Load(path);
+            Assert.True(loaded.PinchSymmetry);
+            Assert.False(loaded.PinchSymmetryX);
+            Assert.True(loaded.PinchSymmetryY);
+            Assert.True(loaded.PinchSymmetryZ);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void SettingsKeepMirrorNewPieces()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "seamstress-mirror-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Assert.False(new AppSettings().MirrorNewPieces);
+            new AppSettings { MirrorNewPieces = true }.Save(path);
+            Assert.True(AppSettings.Load(path).MirrorNewPieces);
         }
         finally
         {

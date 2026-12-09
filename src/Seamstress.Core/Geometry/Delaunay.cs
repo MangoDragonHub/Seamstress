@@ -23,6 +23,14 @@ public sealed class Delaunay
 
     /// <summary>Triangulates the points and returns counter-clockwise triangles as index triples.</summary>
     public static int[] Triangulate(IReadOnlyList<double> xs, IReadOnlyList<double> ys)
+        => Triangulate(xs, ys, Array.Empty<(int A, int B)>());
+
+    /// <summary>
+    /// Triangulates the points, then recovers each constrained edge by flipping the edges that cross it. The
+    /// constraints must not cross one another and their endpoints must be in the point set.
+    /// </summary>
+    public static int[] Triangulate(IReadOnlyList<double> xs, IReadOnlyList<double> ys,
+        IReadOnlyList<(int A, int B)> constraints)
     {
         int n = xs.Count;
         if (n < 3)
@@ -70,6 +78,12 @@ public sealed class Delaunay
 
         foreach (int p in order)
             d.Insert(p);
+
+        foreach (var (a, b) in constraints)
+        {
+            if (a >= 0 && a < n && b >= 0 && b < n && a != b)
+                d.RecoverEdge(a, b);
+        }
 
         var result = new List<int>(d._v.Count);
         for (int t = 0; t < d._v.Count; t += 3)
@@ -211,5 +225,126 @@ public sealed class Delaunay
             _stack.Push(nb);
         }
         _last = t;
+    }
+
+    // ---------------------------------------------------------------- constrained edges
+
+    private readonly HashSet<long> _fixedEdges = new();
+
+    private static long EdgeKey(int a, int b)
+        => a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+
+    /// <summary>Whether the triangulation already contains the edge (a, b).</summary>
+    private bool HasEdge(int a, int b)
+    {
+        for (int t = 0; t < _v.Count; t += 3)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                int u = _v[t + k], v = _v[t + (k + 1) % 3];
+                if ((u == a && v == b) || (u == b && v == a))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Recovers a constrained edge between two existing vertices by flipping the edges that cross it. Returns false
+    /// when the triangulation has no flippable crossing edge (the caller then treats the line as approximate).
+    /// </summary>
+    private bool RecoverEdge(int a, int b)
+    {
+        if (HasEdge(a, b))
+        {
+            _fixedEdges.Add(EdgeKey(a, b));
+            return true;
+        }
+        int guard = 8 * (_v.Count / 3) + 64;
+        while (guard-- > 0)
+        {
+            if (HasEdge(a, b))
+            {
+                _fixedEdges.Add(EdgeKey(a, b));
+                return true;
+            }
+            if (!FindFlippableCrossing(a, b, out int tri, out int k))
+                return false;
+            Flip(tri, k);
+        }
+        return HasEdge(a, b);
+    }
+
+    private bool Crosses(int a, int b, int u, int v)
+    {
+        static double Sign(double value) => value > 1e-12 ? 1 : value < -1e-12 ? -1 : 0;
+        double d1 = Orient(u, v, _x[a], _y[a]);
+        double d2 = Orient(u, v, _x[b], _y[b]);
+        double d3 = Orient(a, b, _x[u], _y[u]);
+        double d4 = Orient(a, b, _x[v], _y[v]);
+        return Sign(d1) * Sign(d2) < 0 && Sign(d3) * Sign(d4) < 0;
+    }
+
+    private bool FindFlippableCrossing(int a, int b, out int tri, out int k)
+    {
+        for (int t = 0; t < _v.Count; t += 3)
+        {
+            for (int e = 0; e < 3; e++)
+            {
+                int u = _v[t + e], v = _v[t + (e + 1) % 3];
+                if (u == a || u == b || v == a || v == b)
+                    continue;
+                if (_adj[t + e] < 0 || _fixedEdges.Contains(EdgeKey(u, v)))
+                    continue;
+                if (!Crosses(a, b, u, v))
+                    continue;
+                if (!CanFlip(t, e))
+                    continue;
+                tri = t;
+                k = e;
+                return true;
+            }
+        }
+        tri = -1;
+        k = -1;
+        return false;
+    }
+
+    /// <summary>Whether flipping the edge at triangle <paramref name="tri"/>, index <paramref name="k"/>, stays planar.</summary>
+    private bool CanFlip(int tri, int k)
+    {
+        int u = _v[3 * tri + k], v = _v[3 * tri + (k + 1) % 3], w = _v[3 * tri + (k + 2) % 3];
+        int nb = _adj[3 * tri + k];
+        if (nb < 0)
+            return false;
+        int j = _adj[3 * nb] == tri ? 0 : _adj[3 * nb + 1] == tri ? 1 : 2;
+        int x = _v[3 * nb + (j + 2) % 3];
+        if (w >= _count || x >= _count || u >= _count || v >= _count)
+            return false;
+        double d1 = Orient(w, x, _x[u], _y[u]);
+        double d2 = Orient(w, x, _x[v], _y[v]);
+        return d1 * d2 < 0 && Math.Abs(d1) > 1e-12 && Math.Abs(d2) > 1e-12;
+    }
+
+    /// <summary>Flips the edge at triangle <paramref name="tri"/>, index <paramref name="k"/>.</summary>
+    private void Flip(int tri, int k)
+    {
+        int u = _v[3 * tri + k], v = _v[3 * tri + (k + 1) % 3], w = _v[3 * tri + (k + 2) % 3];
+        int nb = _adj[3 * tri + k];
+        int j = _adj[3 * nb] == tri ? 0 : _adj[3 * nb + 1] == tri ? 1 : 2;
+        int x = _v[3 * nb + (j + 2) % 3];
+
+        int a1 = _adj[3 * tri + (k + 1) % 3];       // across (v, w)
+        int a2 = _adj[3 * tri + (k + 2) % 3];       // across (w, u)
+        int b1 = _adj[3 * nb + (j + 1) % 3];        // across (u, x)
+        int b2 = _adj[3 * nb + (j + 2) % 3];        // across (x, v)
+
+        _v[3 * tri] = u; _v[3 * tri + 1] = x; _v[3 * tri + 2] = w;
+        _adj[3 * tri] = b1; _adj[3 * tri + 1] = nb; _adj[3 * tri + 2] = a2;
+        _v[3 * nb] = v; _v[3 * nb + 1] = w; _v[3 * nb + 2] = x;
+        _adj[3 * nb] = a1; _adj[3 * nb + 1] = tri; _adj[3 * nb + 2] = b2;
+        ReplaceNeighbour(a1, tri, nb);
+        ReplaceNeighbour(b1, nb, tri);
+        _last = tri;
     }
 }

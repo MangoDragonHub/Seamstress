@@ -168,6 +168,9 @@ ApplicationWindow {
         "edit.duplicate": () => App.duplicate(),
         "edit.delete": () => App.deleteSelection(),
         "edit.mirror": () => App.mirror(),
+        "edit.symmetryLink": () => App.linkSymmetry(),
+        "edit.symmetryBreak": () => App.breakSymmetry(),
+        "edit.mirrorNewPieces": () => App.mirrorNewPieces = !App.mirrorNewPieces,
         "edit.rotateLeft": () => App.rotate(90),
         "edit.rotateRight": () => App.rotate(-90),
         "edit.straighten": () => App.straightenEdges(),
@@ -179,10 +182,12 @@ ApplicationWindow {
         "tool.sew": () => App.tool = "Sew",
         "tool.insetBand": () => App.tool = "InsetBand",
         "tool.cut": () => App.tool = "Cut",
+        "tool.internalLine": () => App.tool = "InternalLine",
         "tool.polygon": () => App.tool = "Polygon",
         "tool.rectangle": () => App.tool = "Rectangle",
         "tool.ellipse": () => App.tool = "Ellipse",
         "tool.ruler": () => App.tool = "Ruler",
+        "tool.symmetry": () => App.tool = "Symmetry",
         "tool.confirm": () => App.confirmTool(),
         "tool.cancel": () => { viewport.clearRuler(); if (App.pinBrush) App.pinBrush = false; else App.cancelTool() },
         "handles.full": () => App.gizmoMode = "Full",
@@ -192,8 +197,13 @@ ApplicationWindow {
         "view.uv": () => App.uvMode = !App.uvMode,
         "view.frame": () => patternView.frameAll(),
         "view.avatar2d": () => App.showBodyOutline = !App.showBodyOutline,
-        // The orbit is a mouse gesture read by the 3D view's mouse area; a key given to it here does nothing.
+        // View gestures are read by the viewports themselves; keyboard keys are not accepted for them.
+        "view.pan2d": () => {},
+        "view.zoom2d": () => {},
         "view.orbit": () => {},
+        "view.pan3d": () => {},
+        "view.zoom3d": () => {},
+        "view.dolly3d": () => {},
         "view.ortho": () => viewport.orthographic = !viewport.orthographic,
         "view.front": () => viewport.setView(0, -5),
         "view.side": () => viewport.setView(90, -5),
@@ -215,12 +225,36 @@ ApplicationWindow {
     })
     function run(id) { if (commands[id]) commands[id]() }
     readonly property var bindings: { App.keysRevision; return JSON.parse(App.keyBindingsJson()) }
-    // Mouse-button gestures (the 3D orbit) never come from the keyboard; the 3D view's mouse area reads them.
-    function keyboardKeys(keys) { return keys.filter(k => /Mouse(Left|Middle|Right)/.test(k) === false) }
+    // Mouse and wheel gestures never come from the keyboard; the views and the global mouse layer read them.
+    function keyboardKeys(keys) { return keys.filter(k => /Mouse(Left|Middle|Right)|Wheel(Up|Down)?/.test(k) === false) }
     // The first key of a command, for tooltips: " (V)", or nothing when it has no key.
     function keyHint(id) { App.keysRevision; const k = App.keyText(id); return k === "" ? "" : " (" + k + ")" }
     // Set while Preferences listens for a new key, so pressing it does not also run its command.
     readonly property bool recordingKey: preferences.recording
+
+    function mouseButtonName(button) {
+        return button === Qt.LeftButton ? "MouseLeft"
+             : button === Qt.MiddleButton ? "MouseMiddle"
+             : button === Qt.RightButton ? "MouseRight" : ""
+    }
+    function mouseCommand(e) {
+        return App.globalMouseCommand(mouseButtonName(e.button),
+                                      (e.modifiers & Qt.ControlModifier) !== 0,
+                                      (e.modifiers & Qt.AltModifier) !== 0,
+                                      (e.modifiers & Qt.ShiftModifier) !== 0,
+                                      (e.modifiers & Qt.MetaModifier) !== 0)
+    }
+    // Only the buttons global shortcuts use are intercepted, so ordinary clicks reach the tools.
+    readonly property int globalMouseMask: {
+        App.keysRevision
+        let mask = 0
+        for (const button of JSON.parse(App.globalMouseButtonsJson())) {
+            if (button === "MouseLeft") mask |= Qt.LeftButton
+            else if (button === "MouseMiddle") mask |= Qt.MiddleButton
+            else if (button === "MouseRight") mask |= Qt.RightButton
+        }
+        return mask
+    }
 
     Item {
         Repeater {
@@ -229,8 +263,10 @@ ApplicationWindow {
                 id: holder
                 required property var modelData
                 Shortcut {
-                    // While typing, keys without Ctrl, Alt or Meta belong to the text box.
-                    sequences: window.typing ? window.keyboardKeys(holder.modelData.keys).filter(k => /(^|\+)(Ctrl|Alt|Meta)\+/.test(k))
+                    // Mouse and wheel gestures are handled elsewhere; while typing, keys without Ctrl, Alt or
+                    // Meta belong to the text box.
+                    sequences: !holder.modelData.keyboard ? []
+                             : window.typing ? window.keyboardKeys(holder.modelData.keys).filter(k => /(^|\+)(Ctrl|Alt|Meta)\+/.test(k))
                                              : window.keyboardKeys(holder.modelData.keys)
                     enabled: !window.recordingKey && sequences.length > 0
                     onActivated: window.run(holder.modelData.id)
@@ -443,6 +479,12 @@ ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
                     ToolTip.text: tip + window.keyHint(command)
+                    Rectangle {
+                        visible: tool === "Symmetry" && App.mirrorNewPieces
+                        width: 7; height: 7; radius: 3.5
+                        color: palette.highlight
+                        anchors { right: parent.right; bottom: parent.bottom; margins: 5 }
+                    }
                 }
                 // A short, faint line between the buttons of one group, and a taller, brighter one with more room
                 // around it between groups.
@@ -474,6 +516,8 @@ ApplicationWindow {
                 ButtonDivider {}
                 ToolChoice { label: tr("Cut"); tool: "Cut"; command: "tool.cut"; iconFile: "cut.svg"; tip: tr("Draw a line across pieces to cut them into separate pieces") }
                 GroupDivider {}
+                ToolChoice { label: tr("Internal Line"); tool: "InternalLine"; command: "tool.internalLine"; iconFile: "internal-line.svg"; tip: tr("Draw a line inside a piece to sew as a dart, tuck or gather") }
+                GroupDivider {}
                 ToolChoice { label: tr("Polygon"); tool: "Polygon"; command: "tool.polygon"; iconFile: "polygon.svg"; tip: tr("Draw a piece corner by corner") }
                 ButtonDivider {}
                 ToolChoice { label: tr("Rectangle"); tool: "Rectangle"; command: "tool.rectangle"; iconFile: "rectangle.svg"; tip: tr("Drag out a rectangular piece") }
@@ -481,6 +525,8 @@ ApplicationWindow {
                 ToolChoice { label: tr("Ellipse"); tool: "Ellipse"; command: "tool.ellipse"; iconFile: "ellipse.svg"; tip: tr("Drag out an elliptical piece") }
                 GroupDivider {}
                 ToolChoice { label: tr("Ruler"); tool: "Ruler"; command: "tool.ruler"; iconFile: "ruler.svg"; tip: tr("Measure distances in the 2D view, or between two points on the cloth or avatar in the 3D view") }
+                ButtonDivider {}
+                ToolChoice { label: tr("Symmetry"); tool: "Symmetry"; command: "tool.symmetry"; iconFile: "symmetry.svg"; tip: tr("Link selected pieces to mirrored copies and choose the vertical axis they mirror across") }
                 GroupDivider {}
                 ToolButton {
                     display: AbstractButton.IconOnly
@@ -590,7 +636,7 @@ ApplicationWindow {
                 SplitView.preferredWidth: 330
                 SplitView.minimumWidth: 260
                 onPickColor: (current) => { colorDialog.selectedColor = current; colorDialog.open() }
-                onPickTexture: textureDialog.open()
+                onPickTexture: (kind) => { textureDialog.materialMap = kind; textureDialog.open() }
             }
         }
 
@@ -655,10 +701,11 @@ ApplicationWindow {
     }
     FileDialog {
         id: textureDialog
+        property string materialMap: "base"
         title: tr("Choose Texture")
         nameFilters: [tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)", tr("All files") + " (*)"]
         currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
-        onAccepted: App.setMaterialTexture(selectedFile)
+        onAccepted: App.setMaterialMap(textureDialog.materialMap, selectedFile)
     }
     FileDialog {
         id: referenceDialog
@@ -952,6 +999,33 @@ ApplicationWindow {
                 text: tr("Source code: MIT licence. This build includes Qt Quick 3D under the GPL-3.0, so the package as a whole is GPL-3.0; the licence texts and notices are in LICENSES/ and NOTICE.")
             }
         }
+    }
+
+    // Global mouse-button shortcut layer: only the buttons used by global shortcuts are intercepted. When a
+    // press matches nothing (for example a plain left click while a modified left shortcut exists) it passes
+    // through to the tools and panels below. The command runs on release so a command that opens a dialog cannot
+    // receive the same click. Wheel gestures belong to the viewports.
+    MouseArea {
+        id: globalMouseShortcuts
+        anchors.fill: parent
+        z: 1000
+        acceptedButtons: window.globalMouseMask
+        enabled: acceptedButtons !== 0 && !window.recordingKey
+        property string pendingCommand: ""
+
+        onPressed: (e) => {
+            pendingCommand = window.mouseCommand(e)
+            if (pendingCommand === "")
+                e.accepted = false
+        }
+        onReleased: (e) => {
+            if (pendingCommand === "")
+                return
+            const id = pendingCommand
+            pendingCommand = ""
+            window.run(id)
+        }
+        onCanceled: pendingCommand = ""
     }
 
     PreferencesDialog { id: preferences }

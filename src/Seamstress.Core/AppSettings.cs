@@ -54,6 +54,19 @@ public sealed class AppSettings
 
     public const double DefaultPinchRadiusCm = 5, MinPinchRadiusCm = 0.5, MaxPinchRadiusCm = 20;
 
+    /// <summary>Whether Pinch also pulls mirrored patches of cloth.</summary>
+    public bool PinchSymmetry { get; set; }
+
+    /// <summary>Whether new pattern pieces drawn with the shape tools get a linked mirrored copy.</summary>
+    public bool MirrorNewPieces { get; set; }
+
+    /// <summary>The axes mirrored while <see cref="PinchSymmetry"/> is on. X is left/right, Y up/down, Z front/back.</summary>
+    public bool PinchSymmetryX { get; set; } = true;
+
+    public bool PinchSymmetryY { get; set; }
+
+    public bool PinchSymmetryZ { get; set; }
+
     /// <summary>Keyboard shortcuts the user changed, by command id (see <see cref="KeyBindings"/>); the rest keep their defaults.</summary>
     public Dictionary<string, string[]> Shortcuts { get; set; } = new();
 

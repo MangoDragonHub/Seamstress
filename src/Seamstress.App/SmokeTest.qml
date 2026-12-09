@@ -43,6 +43,13 @@ QtObject {
         App.reverseSeam()
         check("seam reversed", scene().seams[0].reversed === true)
 
+        // An internal line inside the first rectangle is saved like a piece's other geometry.
+        App.tool = "InternalLine"
+        App.pointerDown(10, 10, 1, false); App.pointerUp(10, 10)
+        App.pointerDown(10, 50, 1, false); App.pointerUp(10, 50)
+        App.confirmTool()
+        check("internal line added", scene().pieces[0].internalLines.length === 1)
+
         // Move a piece, then undo and redo the move.
         App.tool = "Select"
         const before = scene().pieces[0].label[0]
@@ -66,6 +73,26 @@ QtObject {
         drag(30, 95, 36, 95)
         check("edge curved", scene().pieces[2].controls.length === 1)
 
+        // Symmetry: link the piece to a mirrored copy, then break the link and remove the copy.
+        App.tool = "Symmetry"
+        App.selectIn3D(scene().pieces[2].id, false)
+        App.linkSymmetry()
+        check("symmetry link created", scene().pieces.length === 4 && scene().symmetry !== undefined && scene().symmetry.pairs.length === 1)
+        check("symmetry axis has a value", typeof scene().symmetry.axis === "number")
+        App.breakSymmetry()
+        check("symmetry link broken", scene().symmetry.pairs.length === 0)
+        App.deleteSelection()
+        check("mirror removed", scene().pieces.length === 3)
+
+        // Mirror-new-pieces drawing: the rectangle and its copy are created and undone together.
+        App.mirrorNewPieces = true
+        App.tool = "Rectangle"
+        drag(120, 20, 150, 50)
+        check("mirror drawing creates a linked pair", scene().pieces.length === 5 && scene().symmetry.pairs.length === 1)
+        App.undo()
+        check("mirror drawing undoes both pieces", scene().pieces.length === 3)
+        App.mirrorNewPieces = false
+
         // Properties.
         App.tool = "Select"
         App.pointerDown(-5, 30, 1, false); App.pointerUp(-5, 30)
@@ -76,10 +103,17 @@ QtObject {
         check("physics edited", selection().physics.bend === 77 && selection().physics.preset === "Custom")
         App.setMaterialColor("#ff8800")
         check("colour changed", selection().material.color === "#ff8800")
+        check("material maps available", selection().material.maps !== undefined
+              && selection().material.maps.normal.name === "" && selection().material.maps.opacity.missing === false)
         const faces = selection().garment.faces
         App.setParticleDistance(1)
         check("more faces at smaller particle distance", selection().garment.faces > faces * 2)
         App.setParticleDistance(2)
+        const unsubdivided = selection().garment.faces
+        App.setSubdivided(true)
+        check("subdivision adds faces", selection().garment.faces > unsubdivided * 3)
+        App.setSubdivided(false)
+        check("subdivision off restores the mesh", selection().garment.faces === unsubdivided)
         check("garment thickness starts unset", selection().garment.thickness === null)
         const garmentId = selection().garment.id
         App.setGarmentThicknessEnabled(garmentId, true)
@@ -217,6 +251,17 @@ QtObject {
         viewport.orthographic = true
         check("orthographic camera", viewport.activeCamera !== null && viewport.magnification > 0)
         viewport.orthographic = false
+        // Dolly Zoom is a smooth camera move: distance changes while the field of view stays fixed.
+        const dollyDistance = viewport.distance
+        viewport.zoomBy(120)
+        check("dolly zoom moves the camera", viewport.distance < dollyDistance
+              && Math.abs(viewport.fieldOfView - 35) < 1e-9)
+        const dollyCloser = viewport.distance
+        viewport.zoomBy(-120)
+        check("dolly zoom moves back", viewport.distance > dollyCloser
+              && Math.abs(viewport.fieldOfView - 35) < 1e-9)
+        viewport.setView(0, -5)
+        check("dolly zoom resets", Math.abs(viewport.distance - 3.2) < 1e-9)
         App.selectIn3D("", false)
         App.contextSelect(shape.label[0], shape.label[1])
         check("right-click selects the piece under it", selection().kind === "pieces")
@@ -322,6 +367,15 @@ QtObject {
         const bindings = JSON.parse(App.keyBindingsJson())
         check("shortcut registry", bindings.length > 40 && App.keyText("tool.ruler") !== "" && bindings.every(b => window.commands[b.id] !== undefined))
         check("shortcut conflicts reported", JSON.parse(App.keyConflicts(JSON.stringify({ "tool.select": ["M"], "tool.ruler": ["m"] }))).length === 1)
+        check("view gestures registered", bindings.some(b => b.id === "view.orbit" && b.mouse && !b.keyboard && b.scope === "3D")
+              && bindings.some(b => b.id === "view.pan2d" && b.mouse && b.scope === "2D")
+              && bindings.some(b => b.id === "view.zoom3d" && b.wheel && b.scope === "3D")
+              && bindings.some(b => b.id === "view.dolly3d" && b.mouse && b.wheel && b.scope === "3D"))
+        check("global mouse shortcut registry", Array.isArray(JSON.parse(App.globalMouseButtonsJson())))
+        // Opening the Keyboard page creates every row, including the mouse and wheel gestures.
+        preferences.openPage("Keyboard")
+        check("keyboard page builds", preferences.keyboardRowCount > 40 && !preferences.recording)
+        preferences.close()
 
         // Templates, a second garment and per-garment simulation.
         App.addTemplate("Skirt")

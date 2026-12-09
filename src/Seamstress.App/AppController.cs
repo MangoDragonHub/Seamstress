@@ -59,7 +59,9 @@ public partial class AppController : INotifyPropertyChanged
         _editor = new PatternEditor(_workspace);
         // Bands start a round width in the units shown: 3 cm or 1¼ in.
         _editor.InsetWidth = Imperial ? 3.175f : PatternEditor.DefaultInsetWidth;
+        _editor.MirrorNewPieces = _settings.MirrorNewPieces;
         _simulation = new SimulationController(_workspace, () => _avatar);
+        _simulation.SetPinchSymmetry(PinchMirrorAxes);
         // The OpenGL compute solver handles the no-self-collision case by default and leaves cloth-to-cloth contact
         // on the CPU. Set SEAMSTRESS_GPU=1 to also let it try contacts (experimental) or SEAMSTRESS_GPU=0 to disable it.
         string gpu = Environment.GetEnvironmentVariable("SEAMSTRESS_GPU") ?? "";
@@ -76,10 +78,11 @@ public partial class AppController : INotifyPropertyChanged
         };
         _editor.SewMade += count => StatusText = count switch
         {
-            0 => Lang.T("Select at least two edges to sew."),
+            0 => Lang.T("Select at least two edges or internal lines to sew."),
             1 => Lang.T("Sewed one pair of edges."),
             _ => Lang.F("Sewed {0} pairs of edges.", count),
         };
+        _editor.InternalLineMade += problem => StatusText = problem ?? Lang.T("Added an internal line.");
         if (_settings.DetectMakeHuman())
             TrySaveSettings();
         InitTheme();
@@ -112,6 +115,7 @@ public partial class AppController : INotifyPropertyChanged
             Notify(nameof(HasFile));
             Notify(nameof(AvatarType));
             Notify(nameof(PinSelectionCount));
+            Notify(nameof(SymmetryAxis));
             EnsureAvatar();
         }
         finally
@@ -275,7 +279,7 @@ public partial class AppController : INotifyPropertyChanged
     /// <summary>Goes up whenever the shortcuts change, so the interface reads them again.</summary>
     public int KeysRevision { get => _keysRevision; private set { _keysRevision = value; Notify(); } }
 
-    /// <summary>Every command as {id, group, name, keys, defaults}, in menu order.</summary>
+    /// <summary>Every command as {id, group, name, keys, defaults, keyboard, mouse, wheel, scope}, in menu order.</summary>
     public string KeyBindingsJson()
         => JsonSerializer.Serialize(KeyBindings.Commands.Select(c => new
         {
@@ -284,13 +288,29 @@ public partial class AppController : INotifyPropertyChanged
             name = Lang.T(c.Name),
             keys = KeyBindings.For(_settings, c.Id),
             defaults = c.Defaults,
+            keyboard = (c.Inputs & KeyInput.Keyboard) != 0,
+            mouse = (c.Inputs & KeyInput.Mouse) != 0,
+            wheel = (c.Inputs & KeyInput.Wheel) != 0,
+            scope = c.Scope ?? "",
         }));
 
     /// <summary>The first key of a command, for menus and tooltips; empty when it has none.</summary>
     public string KeyText(string id) => KeyBindings.For(_settings, id).FirstOrDefault() ?? "";
 
-    /// <summary>Every key of a command, as a JSON array; the 3D view reads its orbit gesture with it.</summary>
+    /// <summary>Every key of a command, as a JSON array; the views read their camera gestures with it.</summary>
     public string KeysJson(string id) => JsonSerializer.Serialize(KeyBindings.For(_settings, id));
+
+    /// <summary>Whether a command answers to a mouse press or wheel turn, with the exact modifiers.</summary>
+    public bool GestureMatches(string id, string button, bool ctrl, bool alt, bool shift, bool meta,
+        int wheelX, int wheelY)
+        => KeyBindings.Matches(KeyBindings.For(_settings, id), button, ctrl, alt, shift, meta, wheelX, wheelY);
+
+    /// <summary>The one global command bound to a mouse press, or empty when none or more than one is.</summary>
+    public string GlobalMouseCommand(string button, bool ctrl, bool alt, bool shift, bool meta)
+        => KeyBindings.GlobalMouseCommand(_settings, button, ctrl, alt, shift, meta) ?? "";
+
+    /// <summary>The mouse buttons global shortcuts use, as a JSON array, so the interface intercepts only those.</summary>
+    public string GlobalMouseButtonsJson() => JsonSerializer.Serialize(KeyBindings.GlobalMouseButtons(_settings));
 
     private static Dictionary<string, string[]> ParseKeys(string json)
     {
@@ -343,6 +363,24 @@ public partial class AppController : INotifyPropertyChanged
                 return;
             _editor.ShowReferences = value;
             Notify();
+        }
+    }
+
+    /// <summary>Whether pieces drawn with the shape tools are created with a linked mirrored copy.</summary>
+    public bool MirrorNewPieces
+    {
+        get => _editor.MirrorNewPieces;
+        set
+        {
+            if (_editor.MirrorNewPieces == value)
+                return;
+            _editor.MirrorNewPieces = value;
+            _settings.MirrorNewPieces = value;
+            TrySaveSettings();
+            Notify();
+            StatusText = value
+                ? Lang.T("New pieces will be mirrored across the garment's symmetry axis.")
+                : Lang.T("New pieces will no longer be mirrored.");
         }
     }
 
@@ -491,6 +529,11 @@ public partial class AppController : INotifyPropertyChanged
         var point = new Vector2((float)x, (float)y);
         if (_editor.HitPiece(point) is { } piece)
         {
+            if (_editor.HitInternalLine(point, 0.5f) is { } line)
+            {
+                _workspace.SelectInternalLine(line.Piece.Id, line.Line.Id);
+                return;
+            }
             if (!_workspace.SelectedPieces.Contains(piece.Id))
                 _workspace.SelectPiece(piece.Id);
             return;
@@ -1002,6 +1045,49 @@ public partial class AppController : INotifyPropertyChanged
     public void Mirror() => _workspace.MirrorSelection();
     public void InvertNormals() => _workspace.InvertNormals();
 
+    /// <summary>Makes a mirrored copy of each selected piece and keeps the pair linked while either side is edited.</summary>
+    public void LinkSymmetry()
+    {
+        if (_editor.UvMode)
+            return;
+        var created = _workspace.LinkSymmetry(_workspace.SelectedPieces.ToList(),
+            _workspace.ActiveGarment?.SymmetryAxisX ?? 0);
+        StatusText = created.Count switch
+        {
+            0 => Lang.T("Select a piece that is not linked yet to make it a mirrored copy."),
+            1 => Lang.T("Linked the piece to a mirrored copy."),
+            _ => Lang.F("Linked {0} pieces to mirrored copies.", created.Count),
+        };
+    }
+
+    /// <summary>Stops syncing the selected pieces with their mirrored copies; both pieces stay.</summary>
+    public void BreakSymmetry()
+    {
+        int linked = _workspace.Document.Garments
+            .SelectMany(g => g.SymmetryLinks)
+            .Count(l => _workspace.SelectedPieces.Contains(l.SourceId) || _workspace.SelectedPieces.Contains(l.MirrorId));
+        if (linked == 0)
+        {
+            StatusText = Lang.T("Select a linked piece to break its symmetry link.");
+            return;
+        }
+        _workspace.BreakSymmetry(_workspace.SelectedPieces.ToList());
+        StatusText = linked == 1
+            ? Lang.T("Broke the symmetry link.")
+            : Lang.F("Broke {0} symmetry links.", linked);
+    }
+
+    /// <summary>The active garment's vertical symmetry axis, in pattern centimetres.</summary>
+    public double SymmetryAxis
+    {
+        get => _workspace.ActiveGarment?.SymmetryAxisX ?? 0;
+        set
+        {
+            if (_workspace.ActiveGarment is { } garment)
+                _workspace.SetSymmetryAxis(garment.Id, (float)value);
+        }
+    }
+
     /// <summary>Cuts a hole in one selected piece in the shape of another selected piece lying inside it.</summary>
     public void CutHole()
     {
@@ -1102,6 +1188,12 @@ public partial class AppController : INotifyPropertyChanged
             _workspace.SetGarmentParticleDistance(garment.Id, (float)value);
     }
 
+    public void SetSubdivided(bool value)
+    {
+        if (_workspace.ActiveGarment is { } garment)
+            _workspace.SetGarmentSubdivided(garment.Id, value);
+    }
+
     public void SetSimulateWithOthers(string garmentId, bool value) => _workspace.SetSimulateWithOthers(garmentId, value);
     public void SetGarmentInflation(double value)
     {
@@ -1120,6 +1212,7 @@ public partial class AppController : INotifyPropertyChanged
     public void SetMaterialValue(string key, double value) => _workspace.SetMaterialValue(key, (float)value);
     public void SetMaterialColor(string color) => _workspace.SetMaterialColor(color.Length > 7 ? "#" + color[^6..] : color);
     public void SetMaterialTexture(string fileUrl) => _workspace.SetMaterialTexture(string.IsNullOrEmpty(fileUrl) ? null : LocalPath(fileUrl));
+    public void SetMaterialMap(string kind, string fileUrl) => _workspace.SetMaterialMap(kind, string.IsNullOrEmpty(fileUrl) ? null : LocalPath(fileUrl));
     public void RenameMaterial(string name) => _workspace.RenameMaterial(name);
     public void NewMaterial() => _workspace.NewMaterialForSelection();
     public void AssignMaterial(string id) => _workspace.AssignMaterial(id);
@@ -1481,6 +1574,104 @@ public partial class AppController : INotifyPropertyChanged
     public double MinPinchRadiusCm => AppSettings.MinPinchRadiusCm;
 
     public double MaxPinchRadiusCm => AppSettings.MaxPinchRadiusCm;
+
+    private PinchSymmetryAxes PinchMirrorAxes
+    {
+        get
+        {
+            if (!_settings.PinchSymmetry)
+                return PinchSymmetryAxes.None;
+            var axes = PinchSymmetryAxes.None;
+            if (_settings.PinchSymmetryX)
+                axes |= PinchSymmetryAxes.X;
+            if (_settings.PinchSymmetryY)
+                axes |= PinchSymmetryAxes.Y;
+            if (_settings.PinchSymmetryZ)
+                axes |= PinchSymmetryAxes.Z;
+            return axes;
+        }
+    }
+
+    /// <summary>Whether Pinch also pulls mirrored patches of cloth.</summary>
+    public bool PinchSymmetry
+    {
+        get => _settings.PinchSymmetry;
+        set
+        {
+            if (_settings.PinchSymmetry == value)
+                return;
+            _settings.PinchSymmetry = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryX
+    {
+        get => _settings.PinchSymmetryX;
+        set
+        {
+            if (_settings.PinchSymmetryX == value)
+                return;
+            _settings.PinchSymmetryX = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryY
+    {
+        get => _settings.PinchSymmetryY;
+        set
+        {
+            if (_settings.PinchSymmetryY == value)
+                return;
+            _settings.PinchSymmetryY = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    public bool PinchSymmetryZ
+    {
+        get => _settings.PinchSymmetryZ;
+        set
+        {
+            if (_settings.PinchSymmetryZ == value)
+                return;
+            _settings.PinchSymmetryZ = value;
+            ApplyPinchSymmetry();
+            Notify();
+        }
+    }
+
+    private void ApplyPinchSymmetry()
+    {
+        _simulation.SetPinchSymmetry(PinchMirrorAxes);
+        TrySaveSettings();
+    }
+
+    /// <summary>The garment's vertical middle, used to place the mirrored Y brush guide.</summary>
+    public double PinchMirrorPlaneY(string pieceId)
+    {
+        var garment = _workspace.Document.GarmentOfPiece(pieceId);
+        if (garment == null)
+            return 0;
+        float min = float.MaxValue;
+        float max = float.MinValue;
+        foreach (var pieceMesh in _workspace.MeshFor(garment).Pieces)
+        {
+            var piece = garment.FindPiece(pieceMesh.PieceId);
+            if (piece == null)
+                continue;
+            foreach (var point in Mesher.CurrentPositions(piece, pieceMesh))
+            {
+                min = MathF.Min(min, point.Y);
+                max = MathF.Max(max, point.Y);
+            }
+        }
+        return min <= max ? (min + max) * 0.5f : 0;
+    }
 
     public void StepPinchRadius(int direction)
     {

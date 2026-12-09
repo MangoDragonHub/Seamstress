@@ -127,6 +127,47 @@ public class ReferenceTests
     }
 
     [Fact]
+    public void ImageAlphaReadsPngAndWebpHeaders()
+    {
+        string rgb = Path.Combine(Path.GetTempPath(), $"seamstress-rgb-{Guid.NewGuid():N}.png");
+        string rgba = Path.Combine(Path.GetTempPath(), $"seamstress-rgba-{Guid.NewGuid():N}.png");
+        PngWriter.WriteRgb(rgb, 2, 2, new byte[12]);
+        PngWriter.WriteRgba(rgba, 1, 1, new byte[] { 255, 0, 0, 128 });
+        try
+        {
+            Assert.False(ImageAlpha.HasAlpha(rgb));
+            Assert.True(ImageAlpha.HasAlpha(rgba));
+        }
+        finally
+        {
+            File.Delete(rgb);
+            File.Delete(rgba);
+        }
+
+        var jpeg = new byte[39];
+        jpeg[0] = 0xFF; jpeg[1] = 0xD8;
+        Assert.False(ImageAlpha.HasAlpha(new MemoryStream(jpeg)));
+
+        var webp = new byte[40];
+        "RIFF"u8.CopyTo(webp);
+        "WEBP"u8.CopyTo(webp.AsSpan(8));
+        "VP8X"u8.CopyTo(webp.AsSpan(12));
+        BinaryPrimitives.WriteInt32LittleEndian(webp.AsSpan(16), 10);
+        Assert.False(ImageAlpha.HasAlpha(new MemoryStream(webp)));
+        webp[20] = 0x10; // alpha flag
+        Assert.True(ImageAlpha.HasAlpha(new MemoryStream(webp)));
+
+        var bmp = new byte[54];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(14), 40);
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(28), 32);
+        Assert.True(ImageAlpha.HasAlpha(new MemoryStream(bmp)));
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(28), 24);
+        Assert.False(ImageAlpha.HasAlpha(new MemoryStream(bmp)));
+    }
+
+    [Fact]
     public void AddingAndDeletingReferencesAreUndoable()
     {
         var ws = new Workspace();

@@ -59,7 +59,9 @@ internal static class GodotExporter
         sb.Append("2. Open the project in Godot 4 so it imports the GLB.\n");
         sb.Append("3. Open `").Append(tscn).Append("`, or drag `").Append(glb).Append("` into an open scene.\n\n");
         sb.Append("The garment is exported at its simulated size in metres, Y up. Materials keep their colour, opacity, ");
-        sb.Append("metallic, roughness, texture repeat and double-sided rendering.\n");
+        sb.Append("metallic, roughness, texture repeat and double-sided rendering. The GLB carries the base texture and ");
+        sb.Append("normal map; separate roughness, metallic and opacity maps are not written because glTF packs metallic ");
+        sb.Append("and roughness into one texture.\n");
         return sb.ToString();
     }
 

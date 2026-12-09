@@ -50,6 +50,118 @@ public static class Outline
         return len;
     }
 
+    // ---------------------------------------------------------------- internal lines
+
+    /// <summary>Point on a quadratic Bezier segment at parameter <paramref name="t"/>.</summary>
+    public static Vector2 CurvePoint(Vector2 a, Vector2? control, Vector2 b, float t)
+    {
+        if (control is not { } c)
+            return Vector2.Lerp(a, b, t);
+        float u = 1 - t;
+        return u * u * a + 2 * u * t * c + t * t * b;
+    }
+
+    /// <summary>Polyline approximation of one segment of an internal line, including both ends.</summary>
+    public static List<Vector2> FlattenSegment(Vector2 a, Vector2? curve, Vector2 b)
+    {
+        if (curve is null)
+            return new List<Vector2> { a, b };
+        var list = new List<Vector2>(CurveSteps + 1);
+        for (int i = 0; i <= CurveSteps; i++)
+            list.Add(CurvePoint(a, curve, b, i / (float)CurveSteps));
+        return list;
+    }
+
+    /// <summary>Polyline approximation of a whole internal line, including both ends.</summary>
+    public static List<Vector2> FlattenInternalLine(InternalLine line)
+    {
+        var result = new List<Vector2>();
+        for (int i = 0; i + 1 < line.Points.Count; i++)
+        {
+            var pts = FlattenSegment(line.Points[i].Position, line.Points[i].Curve, line.Points[i + 1].Position);
+            result.AddRange(result.Count == 0 ? pts : pts.Skip(1));
+        }
+        return result;
+    }
+
+    public static float InternalLineLength(InternalLine line)
+    {
+        float length = 0;
+        for (int i = 0; i + 1 < line.Points.Count; i++)
+        {
+            var pts = FlattenSegment(line.Points[i].Position, line.Points[i].Curve, line.Points[i + 1].Position);
+            for (int k = 1; k < pts.Count; k++)
+                length += Vector2.Distance(pts[k - 1], pts[k]);
+        }
+        return length;
+    }
+
+    /// <summary>
+    /// Vertices along an internal line, using one subdivision count per segment. The result contains the start point,
+    /// every corner and the end point, so consecutive vertices can be used as the mesh chain for a seam.
+    /// </summary>
+    public static Vector2[] SampleInternalLine(InternalLine line, IReadOnlyList<int> segmentCounts)
+    {
+        var result = new List<Vector2>();
+        for (int i = 0; i + 1 < line.Points.Count; i++)
+        {
+            int count = i < segmentCounts.Count ? Math.Max(1, segmentCounts[i]) : 1;
+            var a = line.Points[i].Position;
+            var b = line.Points[i + 1].Position;
+            var c = line.Points[i].Curve;
+            for (int k = 0; k < count; k++)
+            {
+                if (result.Count > 0 || i > 0 || k > 0)
+                    result.Add(CurvePoint(a, c, b, k / (float)count));
+            }
+            if (i == 0)
+                result.Insert(0, a);
+        }
+        if (line.Points.Count > 0)
+            result.Add(line.Points[^1].Position);
+        return result.ToArray();
+    }
+
+    /// <summary>Distributes a total number of subdivisions over the segments of an internal line.</summary>
+    public static int[] InternalLineSegments(InternalLine line, int total)
+    {
+        int count = Math.Max(1, line.Points.Count - 1);
+        var segments = new int[count];
+        if (count == 1)
+        {
+            segments[0] = Math.Max(1, total);
+            return segments;
+        }
+        var lengths = new float[count];
+        float sum = 0;
+        for (int i = 0; i < count; i++)
+        {
+            var pts = FlattenSegment(line.Points[i].Position, line.Points[i].Curve, line.Points[i + 1].Position);
+            for (int k = 1; k < pts.Count; k++)
+                lengths[i] += Vector2.Distance(pts[k - 1], pts[k]);
+            sum += lengths[i];
+        }
+        total = Math.Max(total, count);
+        int allocated = 0;
+        for (int i = 0; i < count; i++)
+        {
+            segments[i] = Math.Max(1, (int)MathF.Round(total * lengths[i] / MathF.Max(sum, 1e-6f)));
+            allocated += segments[i];
+        }
+        // Correct rounding drift on the longest segment.
+        int longest = 0;
+        for (int i = 1; i < count; i++)
+        {
+            if (lengths[i] > lengths[longest])
+                longest = i;
+        }
+        segments[longest] = Math.Max(1, segments[longest] + total - allocated);
+        return segments;
+    }
+
+    public static float DistanceToInternalLine(InternalLine line, Vector2 point)
+        => DistanceToPolyline(point, FlattenInternalLine(line), false);
+
     /// <summary>Returns <paramref name="segments"/>+1 points spaced evenly by arc length along an edge.</summary>
     public static Vector2[] SampleEdge(PatternPiece piece, int edge, int segments)
     {

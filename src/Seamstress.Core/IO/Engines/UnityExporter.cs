@@ -22,12 +22,16 @@ internal static class UnityExporter
         string bundleRoot = Root + "/" + bundleName;
         var textures = EngineTexturePlan.Build(scene);
         var materialNames = ObjExporter.MaterialNames(scene);
+        var normalMaps = scene.Materials()
+            .Select(m => textures.MapsByMaterial.TryGetValue(m, out var maps) ? maps.Normal : null)
+            .Where(p => p != null)
+            .ToHashSet(StringComparer.Ordinal);
         string tempFolder = Path.Combine(Path.GetTempPath(), "seamstress-unity-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempFolder);
         try
         {
             string fbxPath = Path.Combine(tempFolder, bundleName + ".fbx");
-            FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true);
+            FbxExporter.Export(scene, fbxPath, textures.ByMaterial, portableTexturePaths: true, normalRelativePaths: textures.NormalByMaterial);
             byte[] fbx = File.ReadAllBytes(fbxPath);
 
             string opaqueShaderGuid = UnityPackageWriter.GuidFor(OpaqueShaderPath);
@@ -48,18 +52,19 @@ internal static class UnityExporter
 
                 package.AddFile(bundleRoot + "/" + bundleName + ".fbx", fbx);
                 foreach (var texture in textures.Entries)
-                    package.AddFile(bundleRoot + "/" + texture.RelativePath, File.ReadAllBytes(texture.SourcePath));
+                    package.AddFile(bundleRoot + "/" + texture.RelativePath,
+                        File.ReadAllBytes(texture.SourcePath), normalMaps.Contains(texture.RelativePath));
 
                 foreach (var material in scene.Materials())
                 {
                     string name = materialNames[material];
-                    bool transparent = material.Opacity < 0.999f;
+                    MaterialTextures maps = textures.MapsByMaterial.TryGetValue(material, out var found)
+                        ? found : new MaterialTextures();
+                    bool transparent = material.Opacity < 0.999f || maps.Opacity != null
+                        || maps.BaseHasAlpha || maps.OpacityHasAlpha;
                     string shaderGuid = transparent ? transparentShaderGuid : opaqueShaderGuid;
-                    string? textureGuid = textures.ByMaterial.TryGetValue(material, out string? relative)
-                        ? UnityPackageWriter.GuidFor(bundleRoot + "/" + relative)
-                        : null;
                     package.AddFile(bundleRoot + "/Materials/" + name + ".mat",
-                        Encoding.UTF8.GetBytes(BuildMaterial(material, name, shaderGuid, textureGuid)));
+                        Encoding.UTF8.GetBytes(BuildMaterial(material, maps, name, shaderGuid, bundleRoot)));
                 }
 
                 package.AddFile(bundleRoot + "/seamstress-garment.json", Encoding.UTF8.GetBytes(EngineMaterialManifest.Build(scene, materialNames, textures)));
@@ -80,9 +85,22 @@ internal static class UnityExporter
         }
     }
 
-    private static string BuildMaterial(FabricMaterial material, string name, string shaderGuid, string? textureGuid)
+    private static string BuildMaterial(FabricMaterial material, MaterialTextures maps, string name,
+        string shaderGuid, string bundleRoot)
     {
         var (r, g, b) = ExportScene.ParseColor(material.Color);
+        var texEnvs = new List<(string Property, string Guid)>();
+        void AddTexture(string property, string? relative)
+        {
+            if (relative != null)
+                texEnvs.Add((property, UnityPackageWriter.GuidFor(bundleRoot + "/" + relative)));
+        }
+        AddTexture("_MainTex", maps.Base);
+        AddTexture("_NormalMap", maps.Normal);
+        AddTexture("_MetallicMap", maps.Metallic);
+        AddTexture("_RoughnessMap", maps.Roughness);
+        AddTexture("_OpacityMap", maps.Opacity);
+
         var sb = new StringBuilder();
         sb.Append("%YAML 1.1\n");
         sb.Append("%TAG !u! tag:unity3d.com,2011:\n");
@@ -104,21 +122,25 @@ internal static class UnityExporter
         sb.Append("  disabledShaderPasses: []\n");
         sb.Append("  m_SavedProperties:\n");
         sb.Append("    serializedVersion: 3\n");
-        if (textureGuid == null)
+        if (texEnvs.Count == 0)
         {
             sb.Append("    m_TexEnvs: []\n");
         }
         else
         {
             sb.Append("    m_TexEnvs:\n");
-            sb.Append("    - _MainTex:\n");
-            sb.Append("        m_Texture: {fileID: 2800000, guid: ").Append(textureGuid).Append(", type: 3}\n");
-            sb.Append("        m_Scale: {x: ").Append(F(material.Repeat)).Append(", y: ").Append(F(material.Repeat)).Append("}\n");
-            sb.Append("        m_Offset: {x: 0, y: 0}\n");
+            foreach (var (property, guid) in texEnvs)
+            {
+                sb.Append("    - ").Append(property).Append(":\n");
+                sb.Append("        m_Texture: {fileID: 2800000, guid: ").Append(guid).Append(", type: 3}\n");
+                sb.Append("        m_Scale: {x: ").Append(F(material.Repeat)).Append(", y: ").Append(F(material.Repeat)).Append("}\n");
+                sb.Append("        m_Offset: {x: 0, y: 0}\n");
+            }
         }
         sb.Append("    m_Floats:\n");
-        sb.Append("    - _Metallic: ").Append(F(Math.Clamp(material.Metallic, 0f, 1f))).Append('\n');
-        sb.Append("    - _Glossiness: ").Append(F(Math.Clamp(1f - material.Roughness, 0f, 1f))).Append('\n');
+        sb.Append("    - _Metallic: ").Append(F(maps.Metallic != null ? 1f : Math.Clamp(material.Metallic, 0f, 1f))).Append('\n');
+        sb.Append("    - _Glossiness: ").Append(F(maps.Roughness != null ? 0f : Math.Clamp(1f - material.Roughness, 0f, 1f))).Append('\n');
+        sb.Append("    - _OpacityMapChannel: ").Append(maps.OpacityHasAlpha ? "3" : "0").Append('\n');
         sb.Append("    m_Colors:\n");
         sb.Append("    - _Color: {r: ").Append(F(r)).Append(", g: ").Append(F(g)).Append(", b: ").Append(F(b))
           .Append(", a: ").Append(F(Math.Clamp(material.Opacity, 0f, 1f))).Append("}\n");
@@ -143,7 +165,7 @@ internal static class UnityExporter
         sb.Append("and adapts them to the project's Built-in, URP or HDRP render pipeline.\n");
         sb.Append("3. If the model still shows Unity's generated materials, run **Tools ▸ Seamstress ▸ Reimport Garment Assets**.\n\n");
         sb.Append("The garment is exported at its simulated size in metres, Y up. Materials are double-sided and keep their ");
-        sb.Append("colour, opacity, metallic, roughness and texture repeat.\n");
+        sb.Append("colour, opacity, metallic, roughness, texture repeat, normal, roughness, metallic and opacity maps.\n");
         return sb.ToString();
     }
 
@@ -157,6 +179,8 @@ internal static class UnityExporter
     }
 
     internal static string TextureMeta(string guid) => ReadTemplate("Texture.meta").Replace("__GUID__", guid);
+
+    internal static string NormalMapMeta(string guid) => ReadTemplate("NormalMap.meta").Replace("__GUID__", guid);
 
     private static string F(float value) => value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 }
@@ -197,7 +221,7 @@ internal sealed class UnityPackageWriter : IDisposable
         AddText(guid + "/asset.meta", "fileFormatVersion: 2\nguid: " + guid + "\nfolderAsset: yes\n");
     }
 
-    public void AddFile(string assetPath, byte[] content)
+    public void AddFile(string assetPath, byte[] content, bool normalMap = false)
     {
         if (!_written.Add(assetPath))
             return;
@@ -205,7 +229,7 @@ internal sealed class UnityPackageWriter : IDisposable
         AddDirectory(guid);
         AddText(guid + "/pathname", assetPath + "\n");
         AddText(guid + "/asset.meta", IsTexture(assetPath)
-            ? UnityExporter.TextureMeta(guid)
+            ? normalMap ? UnityExporter.NormalMapMeta(guid) : UnityExporter.TextureMeta(guid)
             : "fileFormatVersion: 2\nguid: " + guid + "\n");
         AddBytes(guid + "/asset", content);
     }

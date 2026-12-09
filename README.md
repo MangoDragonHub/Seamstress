@@ -12,11 +12,15 @@ Marvelous Designer.
 - **2D pattern view** – draw pieces (polygon, rectangle, ellipse), move them, edit points, curve edges, and
   sew edges together with the Sew tool. Seams are colour-coded, with dots marking the ends that meet. **Cut**
   (**C**) draws a line across pieces and splits them into separate pieces, keeping curves, holes and fabric
-  settings. **Cut Hole** (right-click menu) cuts one selected piece in the shape of another lying on it, for
-  pocket openings and the like; the cut-out becomes a new piece, and the hole's edges can be sewn like any
-  other. A faint
-  front view of the avatar is drawn behind the pieces, so you can see where the garment will fall on the
-  body; **View ▸ 2D: Show Avatar** hides it. **View ▸ References** places pictures behind the pieces and the
+  settings. **Symmetry** (**Y**) links a piece with a mirrored copy across a draggable vertical axis, and keeps
+  point, curve and topology edits in step; **Mirror new pieces** does the same for each shape drawn with the
+  Polygon, Rectangle and Ellipse tools, and linked pairs stay mirrored when arranged in 3D. **Cut Hole**
+  (right-click menu) cuts one selected piece in the shape of another lying on it, for pocket openings and the
+  like; the cut-out becomes a new piece, and the hole's edges can be sewn like any other. **Internal Line**
+  (**L**) draws a line inside a piece that becomes part of the cloth mesh, ready to be sewn to another internal
+  line or an edge for darts, tucks and gathers; lines can be selected, deleted and saved with the project. A
+  faint front view of the avatar is drawn behind the pieces, so you can see where the garment will fall on the body;
+  **View ▸ 2D: Show Avatar** hides it. **View ▸ References** places pictures behind the pieces and the
   body outline, for tracing a clothing reference or a pattern guide; drag, scale and rotate them in the view,
   or lock them in place and set their position, size and opacity in Properties.
 - **3D view** – shows the sewn pieces on an avatar. Orbit, pan, zoom, click to select, and drag the arrows and
@@ -32,8 +36,8 @@ Marvelous Designer.
   Normals** (Properties) turns a piece that faces the wrong way.
 - **Measuring** – click an edge to read its length, or use the **Ruler** to measure between any two points
   in the pattern or on the cloth and avatar in 3D.
-- **Keyboard** – every shortcut can be changed in Preferences, and right-clicking either view opens the Edit
-  menu.
+- **Keyboard** – every shortcut can be changed in Preferences, including mouse buttons and wheel gestures;
+  right-clicking either view opens the Edit menu.
 - **Languages** – English, Spanish, Brazilian Portuguese, French, Simplified Chinese and Japanese, chosen under
   *Preferences ▸ General* and switched without restarting.
 - **Themes** – the colour scheme is chosen under *Preferences ▸ Themes*: the familiar dark *Default*, a
@@ -45,10 +49,12 @@ Marvelous Designer.
 - **Properties** – fabric physics per piece (weight, stretch, shear, bend, damping, friction, thickness,
   with presets such as Cotton, Silk, Denim), 3D arrangement, material, UVs.
 - **Layers** – garments, nested groups and pieces, with visibility, rename, grouping.
-- **Topology** – *Particle distance* sets how many faces a garment has (pieces can override it), and each
-  garment can be meshed as triangles or as quads.
+- **Topology** – *Particle distance* sets the base face count of a garment (pieces can override it),
+  *Subdivide* halves the mesh spacing for finer detail at the cost of faces and simulation time,
+  and each garment can be meshed as triangles or as quads.
 - **UVs and materials** – a UV layout view, texel density per piece, a checker preview in 3D, colour and
-  texture per material.
+  texture per material, plus optional normal, roughness, metallic and opacity maps that preview in 3D and
+  travel into the engine exports that can represent them.
 - **Files** – projects are readable JSON (`*.garment.json`, see [samples](samples)).
 - **Export** – OBJ, glTF 2.0 (`.glb` / `.gltf`), FBX (binary 7.4, written from scratch — no Autodesk SDK),
   engine-ready bundles for **Unity** (2020.1+), **Godot 4**, **O3DE** and, experimentally, **Unreal Engine 5**,
@@ -221,12 +227,15 @@ the finished garment stays put and the new one drapes over it.
 | F | Frame all in 2D | Esc / Enter | Cancel / finish the current tool |
 | T | Transform points | Q / W / E / R | Handles: all / move / rotate / scale |
 | I | Inset Band | C | Cut pieces along a drawn line |
-| X | Rip cloth in 3D | G | Pinch cloth in 3D |
+| L | Internal Line | X | Rip cloth in 3D |
+| G | Pinch cloth in 3D | | |
 | M | Ruler (2D and 3D) | 5 | Orthographic 3D view on / off |
-| 1 / 3 / Ctrl+1 | 3D front / side / back | Right-click | Edit menu |
+| Y | Symmetry (linked mirror) | | |
+| 1 / 3 / Ctrl+1 | 3D front / side / back | Ctrl+wheel or configured drag | Dolly zoom in 3D |
+| Right-click | Edit menu | | |
 
-Every key can be changed under **File ▸ Preferences ▸ Keyboard**. Double-click a piece in the 2D view to select
-all of its points.
+Every shortcut, including mouse buttons and wheel gestures, can be changed under **File ▸ Preferences ▸ Keyboard**.
+Double-click a piece in the 2D view to select all of its points.
 
 ## MakeHuman
 
@@ -279,6 +288,7 @@ Plain JSON, lengths in centimetres for patterns and metres for 3D placement:
   "garments": [
     { "name": "Scarf",
       "particleDistance": 2,
+      "subdivided": true,
       "pieces": [
         { "name": "Strip",
           "points": [ { "at": [0, 0] }, { "at": [120, 0] }, { "at": [120, 20] }, { "at": [0, 20], "curve": [-5, 10] } ] }
@@ -288,9 +298,12 @@ Plain JSON, lengths in centimetres for patterns and metres for 3D placement:
 ```
 
 `curve` is the control point that bends the edge leaving that point. A seam joins `edge` *n* of one piece
-(the edge starting at point *n*, counting from 0) to an edge of another. A piece's optional `holes` are written
-like its `points`, run clockwise, and number their points on from the outline's. Anything left out gets a default,
-and the optional `drape` block (the simulated shape) can be deleted to return a piece to its flat placement.
+(the edge starting at point *n*, counting from 0) to an edge of another, or names an internal line with
+`"line": "<id>"`. A piece's optional `holes` are written like its `points`, run clockwise, and number their
+points on from the outline's. `internalLines` holds open lines drawn inside a piece, each with an `id` and
+`points` in the same form. `subdivided` is an optional refinement that halves the mesh spacing. Anything left
+out gets a default, and the optional `drape` block (the simulated shape) can be deleted to return a piece to
+its flat placement.
 
 ## Layout
 
@@ -324,6 +337,8 @@ missing one, has one the source no longer uses, or changes a placeholder. To add
 - Quad topology is quad-dominant, not pure: a grid of quads fills each piece and triangles remain where the
   outline is curved or slanted (typically 3–6 % of the faces). glTF and MakeHuman always receive triangles.
 - The 3D handles move and rotate whole pieces; points are still edited in the 2D view only.
+- Internal lines are drawn and deleted whole; their individual points are not yet edited. Cut, Rip, Inset Band and
+  Cut Hole remove the internal lines of pieces they change, so draw or sew them again afterwards.
 - FBX export is binary only and carries geometry, UVs, normals and materials (no skinning or animation).
 - Windows: see the note under *Building*. macOS is untried; `build.sh` builds there but does not package.
 - The Flatpak cannot start MakeHuman for you after *Send to MakeHuman* (it is sandboxed); the files are still

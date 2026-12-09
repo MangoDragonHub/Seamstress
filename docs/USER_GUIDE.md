@@ -16,19 +16,20 @@ open next to it.
 3. [Coming from Marvelous Designer](#coming-from-marvelous-designer)
 4. [The 2D pattern view](#the-2d-pattern-view)
 5. [Sewing](#sewing)
-6. [The 3D view](#the-3d-view)
-7. [Simulation](#simulation)
-8. [Layers](#layers)
-9. [Properties](#properties)
-10. [Topology: face count, triangles and quads](#topology-face-count-triangles-and-quads)
-11. [Materials, UVs and texel density](#materials-uvs-and-texel-density)
-12. [Avatars](#avatars)
-13. [Saving and the project file](#saving-and-the-project-file)
-14. [Exporting](#exporting)
-15. [Send to MakeHuman](#send-to-makehuman)
-16. [Preferences](#preferences)
-17. [Keyboard and mouse reference](#keyboard-and-mouse-reference)
-18. [Troubleshooting](#troubleshooting)
+6. [Internal lines and darts](#internal-lines-and-darts)
+7. [The 3D view](#the-3d-view)
+8. [Simulation](#simulation)
+9. [Layers](#layers)
+10. [Properties](#properties)
+11. [Topology: face count, triangles and quads](#topology-face-count-triangles-and-quads)
+12. [Materials, UVs and texel density](#materials-uvs-and-texel-density)
+13. [Avatars](#avatars)
+14. [Saving and the project file](#saving-and-the-project-file)
+15. [Exporting](#exporting)
+16. [Send to MakeHuman](#send-to-makehuman)
+17. [Preferences](#preferences)
+18. [Keyboard and mouse reference](#keyboard-and-mouse-reference)
+19. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -61,7 +62,8 @@ returns them to their flat arrangement at any time.
 - Under **Fabric Physics**, pick another **Preset** (try *Silk* or *Denim*) and simulate again to see the
   difference.
 - Under **Topology**, drag **Particle distance** to the left for more faces and finer wrinkles, or to the right
-  for fewer.
+  for fewer. Tick **Subdivide** to add mesh detail on top of that, at the cost of more faces and a longer
+  simulation.
 
 ### 4. Save or export
 
@@ -104,13 +106,15 @@ The toolbar shows each tool as an icon. Hover over an icon to see its name, what
 | 4 | **Sew** | S | Click one edge, then another, to sew them together, or drag a box around several edges and press Enter. |
 | 5 | **Inset Band** | I | Cut a waistband, collar band or facing off pieces along the edges you click, already sewn on (see [Cutting bands from edges](#cutting-bands-from-edges)). |
 | 6 | **Cut** | C | Drag a line across pieces to cut them into separate pieces (see [Cutting pieces apart](#cutting-pieces-apart)). |
-| 7 | **Polygon** | P | Click to place corners; click the first corner again, double-click, or press Enter to finish. |
-| 8 | **Rectangle** | B | Drag out a rectangular piece. |
-| 9 | **Ellipse** | O | Drag out an elliptical piece. |
-| 10 | **Ruler** | M | Measure a distance in the 2D view, or between two points on the cloth or avatar in the 3D view (see [Measuring with the Ruler](#measuring-with-the-ruler)). |
-| 11 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
-| 12 | Redo | Ctrl+Shift+Z | Redo. |
-| 13 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
+| 7 | **Internal Line** | L | Draw a line inside a piece and sew it to another line or edge to make darts, tucks and gathers (see [Internal lines and darts](#internal-lines-and-darts)). |
+| 8 | **Polygon** | P | Click to place corners; click the first corner again, double-click, or press Enter to finish. |
+| 9 | **Rectangle** | B | Drag out a rectangular piece. |
+| 10 | **Ellipse** | O | Drag out an elliptical piece. |
+| 11 | **Ruler** | M | Measure a distance in the 2D view, or between two points on the cloth or avatar in the 3D view (see [Measuring with the Ruler](#measuring-with-the-ruler)). |
+| 12 | **Symmetry** | Y | Link selected pieces to mirrored copies and drag the vertical axis they mirror across (see [Linked symmetry](#linked-symmetry)). |
+| 13 | Undo | Ctrl+Z | Undo the last change. Hover to see what it will undo. |
+| 14 | Redo | Ctrl+Shift+Z | Redo. |
+| 15 | **Pattern / UV Layout** | U | Switch the 2D view between the pattern and the UV layout. |
 
 The keys are the defaults; every one of them can be changed in [Preferences ▸ Keyboard](#keyboard-shortcuts).
 
@@ -149,6 +153,7 @@ maps what you already know to where it lives here.
 | Dragging the cloth while simulating | **Pinch** (**G**) in the 3D view; it also works after the simulation has stopped. **Rip** (**X**) tears the cloth along a dragged stroke |
 | Arrangement points | Not available. Place pieces with the gizmo or the numbers under **3D Arrangement**; **Wrap** curls a piece around an arm or leg |
 | Particle Distance | **Topology ▸ Particle distance** (per garment, with a per-piece override) |
+| Mesh subdivision | **Topology ▸ Subdivide** (tickbox) |
 | Mesh type: Triangle / Quad | **Topology ▸ Faces**: Triangles or Quads |
 | Fabric physical property presets | **Fabric Physics ▸ Preset** |
 | Fabric (texture, colour) | **Material** section |
@@ -162,12 +167,13 @@ maps what you already know to where it lives here.
 
 - **Garments are separate objects.** A project holds any number of garments (a shirt, a skirt). The one you
   last clicked is the *active* garment, shown highlighted in Layers, and Simulate only affects that one.
-- **A seam joins a whole edge to a whole edge.** To sew part of an edge, split it first by double-clicking
-  it with the Edit Points tool; each part is then its own edge.
+- **A seam joins a whole edge to a whole edge**, or a whole internal line to another internal line or edge.
+  To sew part of an edge, split it first by double-clicking it with the Edit Points tool; each part is then its
+  own edge. Draw separate internal lines when only part of a line should be sewn.
 - **Units.** Patterns are in centimetres; 3D positions are in metres. To work in inches instead, switch
   **Measurements** to Imperial in [Preferences](#preferences).
-- **Not available yet:** internal lines and darts, seam allowance, linked symmetric patterns, trims
-  (buttons, zippers), pressure and wind, animation, and avatar posing or measurement editing.
+- **Not available yet:** seam allowance, trims (buttons, zippers), pressure and wind, animation, and avatar
+  posing or measurement editing.
 
 ---
 
@@ -291,6 +297,39 @@ how big a square is.
 With the **Select** tool (**V**), drag pieces to lay them out. This only changes the 2D layout (and therefore
 the UVs), not the 3D placement. The **Edit** menu also has **Duplicate** (Ctrl+D), **Mirror Piece**, and
 **Rotate 90° Left / Right**. Seams stay attached to the right edges when you mirror, add or remove points.
+
+### Linked symmetry
+
+The **Symmetry** tool (**Y**) keeps a piece and its mirrored copy in step. Select a piece, pick **Symmetry**,
+and press **Link Selected**; the copy is laid out across the garment's dashed symmetry axis and selected.
+Drag the dashed line to put it on the centre front or any other fold line, or type its position in the
+panel. Each garment has one vertical axis in the pattern.
+
+![A bodice half and its linked mirrored copy either side of the dashed symmetry axis, with the Symmetry panel](images/symmetry.png)
+
+Tick **Mirror new pieces** in the panel to keep mirroring on while you draw. Every new **Rectangle**,
+**Ellipse** or **Polygon** then gets a linked mirrored copy as soon as you finish it, and a dashed mirrored
+preview follows the outline while you drag or place corners. The setting stays on when you switch tools; the
+Symmetry toolbar button shows a small dot to remind you, and **Edit ▸ Mirror New Pieces** toggles it too.
+
+While the pair is linked, editing either side also updates the other: dragging points, bending or
+straightening edges, adding or removing points, and moving whole pieces. Each change is a single undo step.
+**Break Link** stops the pair syncing and leaves both pieces as they are; **Edit ▸ Link Symmetry** and
+**Edit ▸ Break Symmetry Link** do the same for the current selection. Cut, Inset Band, Cut Hole, Rip, Mirror
+Piece and Rotate break a link automatically because the piece's topology or orientation changes.
+
+In 3D the pair is arranged symmetrically about the avatar's centre plane (world X = 0). Moving, rotating or
+scaling either side with the 3D handles moves its counterpart too, and so do the position, rotation and wrap
+fields in Properties. Linking an already-draped piece gives the copy a mirrored drape, and 3D moves carry both
+drapes with the pair. Changing the outline, scaling, or typing a new position, rotation or wrap value discards
+both simulated shapes because they no longer match the cloth; moving or rotating with the 3D handles keeps the
+drapes.
+
+![A linked sleeve pair arranged on opposite arms about the avatar centre plane](images/symmetry-3d.png)
+
+The linked copy is not sewn automatically: use the **Sew** tool on the mirrored edges you need. Both pieces
+take part in the simulation independently, so sew the mirrored edges and any centre seam before simulating;
+their final drapes can differ slightly because they are solved separately.
 
 ### Moving and rotating several points
 
@@ -434,16 +473,49 @@ In the 3D view, seams that are not yet closed appear as red threads between the 
 simulation pulls each stitch shut.
 
 ---
+## Internal lines and darts
+
+The **Internal Line** tool (**L**) draws an open line inside a piece, without cutting the piece apart. Click
+to add points; double-click or press **Enter** to finish, and **Esc** to cancel. Hold **Shift** to snap the
+next side to 15° steps and whole centimetres or inches. An internal line is drawn in red; click it to select it,
+read its length in Properties, or press **Delete** to remove it and any seams that use it. Individual points
+of an internal line cannot be dragged yet; delete the line and draw it again to change its shape.
+
+![An internal line selected inside the front of a tank top](images/internal-lines.png)
+
+![The Internal Line section in Properties, showing its piece, length and point count](images/internal-line-properties.png)
+
+Internal lines become part of the cloth mesh, so they can be sewn just like an edge. Pick **Sew** (**S**) and
+click an internal line, then another internal line or a boundary edge of the same garment. As with edges, the
+**Reverse Direction** button swaps which ends meet if the seam is twisted. A whole line is sewn to a whole
+line or edge; split a line into separate internal lines when only part of it should be sewn.
+
+![Two internal lines sewn together, with the seam and its length shown in blue](images/internal-seam.png)
+
+To make a **dart**, draw two internal lines from the point of the dart out to the piece's edge and sew the two
+lines together. To make a **tuck or gather**, sew one internal line to a boundary edge. The seam pulls the
+lines together as the garment simulates, folding the cloth along them; the fold is then kept in the drape and
+in exports.
+
+Internal lines belong to one piece and move, rotate, mirror and duplicate with it. **Cut**, **Rip**, **Inset
+Band** and **Cut Hole** currently remove the internal lines of a piece they change, and the seams that use
+them, as part of the same undo step. Draw or sew the lines again after cutting if they are still needed.
+
+---
 
 ## The 3D view
 
 **Moving around**
+
+These are the default camera gestures; they can be changed under **Preferences ▸ Keyboard** (**3D: Orbit**,
+**3D: Pan**, **3D: Zoom** and **3D: Dolly Zoom**).
 
 | To | Do this |
 | --- | --- |
 | Orbit | Ctrl+drag with the left mouse button |
 | Pan | Shift+drag, or drag with the middle or right button |
 | Zoom | Scroll |
+| Dolly zoom | Ctrl+scroll by default, or the gesture set in Preferences (for example Ctrl+middle-drag up/down); moves the camera smoothly closer or farther |
 | Select a piece | Click it (Ctrl+click adds to the selection). Click empty space to deselect |
 | Edit menu | Right-click without dragging |
 | Front / side / back | **1** / **3** / **Ctrl+1** (on the number row or the keypad) |
@@ -549,6 +621,10 @@ body.
 - The ring under the cursor shows the area Pinch will hold. Change its size in **Preferences ▸ Viewport**, or hover over
   the cloth and press **[** or **]** to make it smaller or larger. A smaller area is easier to use for lining up seam
   edges without dragging the surrounding cloth; a larger one smooths a broader area.
+- **Symmetry** in the small panel under the 3D toolbar pulls mirrored patches at the same time. Tick **X** for
+  left/right, **Y** for up/down about the garment's middle, and/or **Z** for front/back; every combination of the
+  checked axes is used. Light grey rings show where the mirrored grabs will happen. Mirrored spots with no cloth
+  nearby are skipped.
 - Only garments that are being simulated can be pinched. If another garment is the active one and a simulation
   is already running, stop it first or tick **All garments**.
 
@@ -757,10 +833,16 @@ With several pieces selected, a change applies to all of them.
 
 ![Topology section](images/properties-topology.png)
 
-- **Particle distance** is the target edge length of the mesh, per garment. Smaller means more faces: finer
+- **Particle distance** is the base target edge length of the mesh, per garment. Smaller means more faces: finer
   wrinkles and slower simulation. The face and vertex counts update as you drag.
+- **Subdivide** refines the mesh once: it halves the mesh spacing, so roughly 4× the faces. That gives finer
+  folds and more polygons, at the cost of a longer simulation. It applies on top of particle distance, including
+  per-piece overrides. The panel shows the effective spacing and warns when the mesh becomes very dense.
 - **Faces** chooses **Triangles** (even, near-equilateral) or **Quads** (a grid along the fabric grain).
 - **Piece override** gives the selected piece its own particle distance; 0 means "use the garment's".
+
+Turning subdivision on or off rebuilds the mesh, so any drape or pins placed on the old mesh are discarded;
+simulate again to drape the garment at the new density. Exports use the same refined mesh as the 3D view.
 
 **Garment Thickness** — tick **Enable Thickness? (Apply per Garment)** to give every piece in the active
 garment the same collision thickness. The slider is in centimetres. This overrides the per-piece **Thickness**
@@ -794,8 +876,12 @@ Each piece uses one material; pieces can share one.
 | **Name** | Used for the material in exported files. |
 | **Colour** | Click the swatch to pick a colour. |
 | **Texture** | **…** chooses an image (PNG, JPEG, WebP, BMP); **✕** removes it. |
-| **Texture repeat** | How many times the image tiles across the UV square. |
-| **Roughness / Metallic / Opacity** | Surface appearance, also written to glTF and FBX. |
+| **Texture repeat** | How many times the images tile across the UV square. Applies to the base texture and every PBR map. |
+| **Normal map** | Optional normal map. Adds surface detail such as weave and wrinkles without changing the mesh silhouette. |
+| **Roughness map** | Optional roughness map. Reads the green channel; grayscale images work too. |
+| **Metallic map** | Optional metallic map. Reads the blue channel; grayscale images work too. |
+| **Opacity map** | Optional opacity map. Its value multiplies the material opacity and the base texture's own transparency. Uses the image's alpha channel when it has one, otherwise its red channel. |
+| **Roughness / Metallic / Opacity** | Surface appearance. With a map assigned, the slider becomes a factor for that map (or is ignored where the engine reads the map alone). |
 
 A note under the sliders tells you when a material is shared, since changes then affect every piece using it.
 
@@ -870,6 +956,7 @@ The file is plain JSON meant to be readable and editable by hand:
   "garments": [
     { "name": "Scarf",
       "particleDistance": 2,
+      "subdivided": true,
       "topology": "triangles",
       "pieces": [
         { "name": "Strip",
@@ -882,11 +969,15 @@ The file is plain JSON meant to be readable and editable by hand:
 - Pattern lengths are centimetres; 3D positions are metres; angles are degrees.
 - `curve` is the control point that bends the edge leaving that point.
 - A seam's `edge` number *n* means the edge that starts at point *n* of the piece, counting from 0.
+- A seam may instead name an internal line with `"line": "<id>"` in place of `"edge"`.
+- `internalLines` lists lines drawn inside a piece: each has an `id` and `points` in the same `at`/`curve` form as
+  the outline.
 - `holes` lists a piece's holes, each written like `points` and running clockwise. Their points are numbered on
   from the outline's: with four outline points, the first hole's first point (and the edge leaving it) is 4.
+- `subdivided` (true/false) refines the simulation mesh by halving the target spacing. Omit it for no subdivision.
 - Anything left out takes its default, so a minimal file like the one above loads.
 - The `drape` block holds the simulated shape. Deleting it returns the piece to its flat arrangement.
-- Texture paths are stored relative to the project file when the image is in the same folder or below it.
+- Texture and PBR map paths are stored relative to the project file when the image is in the same folder or below it.
 
 A complete example is in [`samples/tshirt-and-skirt.garment.json`](../samples/tshirt-and-skirt.garment.json).
 
@@ -916,6 +1007,13 @@ experimental). Each first asks two questions:
 All formats export the garment as it currently looks in the 3D view, with Y up. The interchange formats use
 metres (OBJ, glTF) or centimetres (FBX, that format's convention), so they import at the right size. Textures
 are copied next to the exported file (or embedded, for `.glb`). Hidden garments and pieces are left out.
+
+PBR maps travel with the formats that can represent them. Unity (Built-in shader), O3DE, Unreal and OBJ/MTL
+receive the normal, roughness, metallic and opacity maps. FBX receives the base texture and normal map.
+glTF and Godot receive the base texture and normal map; separate roughness, metallic and opacity maps are not
+written there because glTF stores metallic and roughness in one packed texture. Unity URP/HDRP receive the
+base and normal maps; the other maps are handled by the Built-in shader path. In O3DE, opacity maps are read
+from the red channel, so use a grayscale opacity map for that engine.
 
 ### Unity, Godot 4, O3DE and Unreal Engine
 
@@ -1029,7 +1127,7 @@ MakeHuman's body.
 | Viewport | **Renderer** | *Automatic* uses the GPU and falls back to CPU rendering when no GPU driver is found or the GPU failed to start last time. *GPU* and *CPU* force one or the other. Takes effect on the next start. |
 | Viewport | **Grid size** | The size of one square of the ground grid in the 3D view. 10 cm by default, 4 in with imperial units. |
 | Viewport | **Snap step** | The step a piece snaps to when you hold Shift while dragging a move arrow in the 3D view. Starts the same as the grid size; set it smaller for finer steps. |
-| Viewport | **Mouse Sensitivity** | How fast the 3D camera follows the mouse when you drag to orbit or pan. 100% is the usual speed; lower it for finer control, raise it to cover more ground per swipe. |
+| Viewport | **Mouse Sensitivity** | How fast the 3D camera follows the mouse when you drag to orbit, pan or dolly. 100% is the usual speed; lower it for finer control, raise it to cover more ground per swipe. |
 | Viewport | **Pinch size** | How much cloth around the cursor Pinch holds, 5 cm by default. Smaller holds less cloth for finer control, for example when lining up seam edges; larger smooths a broad area. The ring under the cursor shows the size, and **[** / **]** change it from the 3D view. |
 | MakeHuman | **User data folder** | MakeHuman's own data folder, the one containing `data/clothes` (for example `~/makehuman/v1py3`). |
 | MakeHuman | **Base mesh** | MakeHuman's `base.obj`, found in its `data/3dobjs` folder. |
@@ -1114,23 +1212,29 @@ To try a language for one run without changing the saved choice, start Seamstres
 
 ![Preferences, Keyboard page](images/dialog-prefs-keyboard.png)
 
-The **Keyboard** page lists every command that can have a key, grouped like the menus: files, editing, tools,
-handles, view and simulation, including commands that have no key to begin with (such as **Mirror Piece** or
+The **Keyboard** page lists every command that can have a shortcut, grouped like the menus: files, editing, tools,
+handles, view and simulation, including commands that have no shortcut to begin with (such as **Mirror Piece** or
 **3D: Wireframe**).
 
-- **To change a key**, click the button showing it, then press the new key with any of Ctrl, Alt, Shift or
-  Meta — or press a mouse button while listening (middle or right on their own, or the left one with a
-  modifier), which is how the **3D: Orbit** camera gesture is set, for example to orbit with the middle
-  button. **Escape** stops listening without changing anything.
-- **✕** leaves the command without a key. **↺** puts back its default, and **Reset All** puts back every
+- **To add a shortcut**, click **Add key…**, then press the new key with any of Ctrl, Alt, Shift or Meta, a mouse
+  button (middle or right on their own, or the left one with a modifier), or turn the scroll wheel while the row
+  is listening. `MouseMiddle` is the scroll-wheel click. **Escape** stops listening without changing anything.
+- A command can have several shortcuts. Each one is shown as a small tag; click its **×** to remove just that one.
+  **✕** leaves the command without a shortcut. **↺** puts back its default, and **Reset All** puts back every
   default.
+- Mouse-button shortcuts for ordinary commands work anywhere in the window. A right-button shortcut replaces the
+  right-click menu while it is set, and a middle-button shortcut takes precedence over camera panning. Wheel
+  shortcuts are the **2D: Zoom** and **3D: Zoom** commands and act in the view under the pointer. Plain left-click
+  is never a shortcut, so it always belongs to the tool.
+- Camera gestures are kept per view: **2D: Pan**, **2D: Zoom**, **3D: Orbit**, **3D: Pan**, **3D: Zoom** and
+  **3D: Dolly Zoom**. Changing one does not clash with the other view's defaults.
 - **Search** finds a command by name or by key: type `ctrl+d` to see what Ctrl+D does.
-- A key given to two commands turns red and is listed under the table. Such a key does nothing until one of
-  the two is changed, so fix it before saving.
+- A shortcut given to two commands turns red and is listed under the table; remove it from one of them
+  before saving.
 
-The new keys work as soon as you press **Save**, and the menus, tooltips and right-click menu show them.
+The new shortcuts work as soon as you press **Save**, and the menus, tooltips and right-click menu show them.
 They are kept in Seamstress's settings file (`~/.config/Seamstress/settings.json` on Linux), which stores only
-the keys you changed. Keys without Ctrl, Alt or Meta are ignored while you type in a text box, so typing a
+the shortcuts you changed. Keys without Ctrl, Alt or Meta are ignored while you type in a text box, so typing a
 name never switches tools.
 
 ---
@@ -1146,9 +1250,11 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 | V / A / T / S | Select / Edit Points / Transform Points / Sew |
 | I | Inset Band |
 | C | Cut pieces along a drawn line |
+| L | Draw an internal line inside a piece |
 | Q / W / E / R | Handles: all / move only / rotate only / scale only (both views) |
 | P / B / O | Polygon / Rectangle / Ellipse |
 | M | Ruler |
+| Y | Symmetry: link with a mirrored copy and drag the axis they share |
 | U | Switch the 2D view between pattern and UV layout |
 | F | Frame everything in the 2D view |
 | 1 / 3 / Ctrl+1 | 3D view from the front / side / back (number row or keypad) |
@@ -1172,29 +1278,35 @@ These are the defaults. All of them can be changed under [Preferences ▸ Keyboa
 
 ### Mouse
 
+The views' camera gestures listed below are defaults and can be changed under [Preferences ▸ Keyboard](#keyboard-shortcuts).
+Camera gestures apply only in their own view; mouse-button shortcuts assigned to other commands work anywhere in
+the window.
+
 | | 2D view | 3D view |
 | --- | --- | --- |
 | Left button | The current tool | Click to select; drag a handle to move or rotate; with Pinch on, drag the cloth to pull it; with Rip on, drag across the cloth to tear it |
-| Ctrl + drag (or the button set for **3D: Orbit** in Preferences) | — | Orbit around the avatar |
+| Ctrl + drag (**3D: Orbit**) | — | Orbit around the avatar |
 | Ctrl + click | Add to the selection | Add to the selection |
 | Shift + click | — | Add to the selection |
 | Shift while drawing | Square, circle, a snapped polygon side, or a 15° cut line | — |
-| Shift + drag | — | Pan, except while Ripping: then it tears in a straight line |
+| Shift + drag (**3D: Pan**) | — | Pan, except while Ripping: then it tears in a straight line |
 | Shift + drag (Rip) | — | Tear in a straight line |
 | Shift + drag a move arrow | — | Snap the piece to the grid along that axis |
 | Shift + drag a point (Edit Points) | Snap the point to the grid | — |
 | Shift + drag a point (Transform Points) | Snap the selected points to the grid | — |
 | Shift + drag a piece (Select) | Snap the piece to the grid | — |
-| Middle or right drag | Pan | Pan, unless the **3D: Orbit** gesture uses that button (then it orbits); Shift + drag still pans |
+| Middle or right drag (**2D: Pan** / **3D: Pan**) | Pan | Pan, unless the **3D: Orbit** gesture uses that button (then it orbits); Shift + drag still pans |
 | Right-click | Edit menu | Edit menu |
-| Alt + left drag | Pan | — |
-| Scroll | Zoom about the cursor | Zoom |
+| Alt + left drag (**2D: Pan**) | Pan | — |
+| Scroll (**2D: Zoom** / **3D: Zoom**) | Zoom about the cursor | Zoom |
+| Ctrl + scroll or configured drag (**3D: Dolly Zoom**) | — | Dolly zoom: move the camera smoothly closer or farther; drag up to dolly in, down to dolly out |
 | Double-click | Finish a polygon; add a point on an edge (Edit Points); select every point of a piece | — |
 | Drag (Ruler) | Measure; the ends catch on pattern points | Click or drag between two points on the cloth or avatar |
 | Drag (Cut) | Draw a straight line and cut every visible piece it crosses into separate pieces | — |
 | Drag (Rip) | — | Tear the piece under the stroke; if the tear separates it, the new pieces appear in 2D |
 | Drag a box (Sew) | Choose edges to sew, then press Enter to pair the closest ones | — |
 | Click / drag an edge (Inset Band) | Choose the edge, or drop it again; drag inward to set the band's width | — |
+| Drag the dashed line (Symmetry) | Move the garment's vertical symmetry axis | — |
 | Drag on empty space (Transform Points) | Box-select points | — |
 
 ---
@@ -1216,8 +1328,8 @@ that an arm or leg is not caught between two pieces that are meant to meet.
 **The cloth is bunched up or caught somewhere after simulating.** Turn on **Pinch** (**G**) in the 3D view and
 drag that part of the cloth to where it should sit.
 
-**Simulation is slow.** Raise **Particle distance** (fewer faces), lower **Substeps**, or switch off
-**Cloth-to-cloth collision** while blocking out the garment and turn it back on for the final drape.
+**Simulation is slow.** Raise **Particle distance** (fewer faces), switch off **Subdivide**, lower **Substeps**,
+or switch off **Cloth-to-cloth collision** while blocking out the garment and turn it back on for the final drape.
 
 **One garment hangs through another.** Simulate the inner garment first, then the outer one, with
 **Cloth-to-cloth collision** on. Two loose hems at the same height can still slip past each other.

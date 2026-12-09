@@ -113,6 +113,116 @@ public class EngineExportTests : IDisposable
         Assert.Equal(plan.Entries[0].RelativePath, plan.ByMaterial[_ws.Document.Materials[1]]);
     }
 
+    private (string Normal, string Roughness, string Metallic, string Opacity) AddMaps()
+    {
+        string folder = Path.Combine(_folder, "src");
+        string normal = Path.Combine(folder, "normal.png");
+        string roughness = Path.Combine(folder, "roughness.png");
+        string metallic = Path.Combine(folder, "metallic.png");
+        string opacity = Path.Combine(folder, "opacity.png");
+        PngWriter.WriteChecker(normal, 32, 2);
+        PngWriter.WriteChecker(roughness, 32, 2);
+        PngWriter.WriteChecker(metallic, 32, 2);
+        PngWriter.WriteRgba(opacity, 2, 2, new byte[] { 255, 255, 255, 128, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 128 });
+
+        var material = _ws.Document.Materials[0];
+        material.NormalTexture = normal;
+        material.RoughnessTexture = roughness;
+        material.MetallicTexture = metallic;
+        material.OpacityTexture = opacity;
+        return (normal, roughness, metallic, opacity);
+    }
+
+    [Fact]
+    public void TexturePlanSharesEqualMapFilesAcrossSlots()
+    {
+        _ws.Document.Materials[0].NormalTexture = _texture;
+
+        var plan = EngineTexturePlan.Build(Scene());
+        var maps = plan.MapsByMaterial[_ws.Document.Materials[0]];
+        Assert.Single(plan.Entries);
+        Assert.Equal("Textures/checker.png", maps.Base);
+        Assert.Equal(maps.Base, maps.Normal);
+    }
+
+    [Fact]
+    public void UnityPackageCarriesPbrMaps()
+    {
+        AddMaps();
+        var result = EngineExport.Export(_ws.Document, _ws.MeshFor, EngineTarget.Unity, _folder,
+            new EngineExportOptions { BundleName = "Summer Outfit" });
+        var package = ReadUnityPackage(result.OutputPath);
+        const string root = "Assets/Seamstress/Summer_Outfit/";
+        string normal = root + "Textures/normal.png";
+        string shirt = root + "Materials/Shirt_fabric.mat";
+        const string manifest = root + "seamstress-garment.json";
+
+        foreach (string path in new[] { normal, root + "Textures/roughness.png", root + "Textures/metallic.png", root + "Textures/opacity.png" })
+            Assert.True(package.ContainsKey(path), "missing " + path);
+        Assert.Contains("textureType: 1", package[normal].Meta);
+        Assert.Contains("sRGBTexture: 0", package[normal].Meta);
+
+        string shirtText = Encoding.UTF8.GetString(package[shirt].Asset!);
+        Assert.Contains("_NormalMap:", shirtText);
+        Assert.Contains("_RoughnessMap:", shirtText);
+        Assert.Contains("_MetallicMap:", shirtText);
+        Assert.Contains("_OpacityMap:", shirtText);
+        Assert.Contains("_OpacityMapChannel: 3", shirtText);
+
+        using var manifestJson = JsonDocument.Parse(Encoding.UTF8.GetString(package[manifest].Asset!));
+        var entry = manifestJson.RootElement.GetProperty("materials").EnumerateArray()
+            .First(m => m.GetProperty("name").GetString() == "Shirt_fabric");
+        Assert.Equal("Textures/normal.png", entry.GetProperty("normalTexture").GetString());
+        Assert.Equal("Textures/roughness.png", entry.GetProperty("roughnessTexture").GetString());
+        Assert.Equal("Textures/metallic.png", entry.GetProperty("metallicTexture").GetString());
+        Assert.Equal("Textures/opacity.png", entry.GetProperty("opacityTexture").GetString());
+        Assert.Equal("A", entry.GetProperty("opacityChannel").GetString());
+    }
+
+    [Fact]
+    public void O3deMaterialCarriesPbrMaps()
+    {
+        AddMaps();
+        var result = EngineExport.Export(_ws.Document, _ws.MeshFor, EngineTarget.O3de, _folder,
+            new EngineExportOptions { BundleName = "Summer Outfit" });
+        using var material = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(result.OutputPath, "Materials", "Shirt_fabric.material")));
+        var props = material.RootElement.GetProperty("propertyValues");
+        Assert.True(props.GetProperty("normal.useTexture").GetBoolean());
+        Assert.Equal("../Textures/normal.png", props.GetProperty("normal.textureMap").GetString());
+        Assert.True(props.GetProperty("roughness.useTexture").GetBoolean());
+        Assert.Equal("../Textures/roughness.png", props.GetProperty("roughness.textureMap").GetString());
+        Assert.True(props.GetProperty("metallic.useTexture").GetBoolean());
+        Assert.Equal("../Textures/metallic.png", props.GetProperty("metallic.textureMap").GetString());
+        Assert.Equal("Blended", props.GetProperty("opacity.mode").GetString());
+        Assert.Equal("Split", props.GetProperty("opacity.alphaSource").GetString());
+        Assert.Equal("../Textures/opacity.png", props.GetProperty("opacity.textureMap").GetString());
+    }
+
+    [Fact]
+    public void UnrealBundleCarriesPbrMaps()
+    {
+        AddMaps();
+        var result = EngineExport.Export(_ws.Document, _ws.MeshFor, EngineTarget.Unreal, _folder,
+            new EngineExportOptions { BundleName = "Summer Outfit" });
+        string manifestText = File.ReadAllText(Path.Combine(result.OutputPath, "seamstress-garment.json"));
+        using var manifest = JsonDocument.Parse(manifestText);
+        var shirt = manifest.RootElement.GetProperty("materials").EnumerateArray()
+            .First(m => m.GetProperty("name").GetString() == "Shirt_fabric");
+        Assert.Equal("Textures/normal.png", shirt.GetProperty("normalTexture").GetString());
+        Assert.Equal("Textures/roughness.png", shirt.GetProperty("roughnessTexture").GetString());
+        Assert.Equal("Textures/metallic.png", shirt.GetProperty("metallicTexture").GetString());
+        Assert.Equal("Textures/opacity.png", shirt.GetProperty("opacityTexture").GetString());
+
+        string script = File.ReadAllText(Path.Combine(result.OutputPath, "SeamstressImport.py"));
+        Assert.Contains("MaterialProperty.MP_NORMAL", script);
+        Assert.Contains("MaterialProperty.MP_ROUGHNESS", script);
+        Assert.Contains("MaterialProperty.MP_METALLIC", script);
+        Assert.Contains("MaterialProperty.MP_OPACITY", script);
+        Assert.Contains("unreal.MaterialExpressionMultiply", script);
+        AssertPythonCompiles(Path.Combine(result.OutputPath, "SeamstressImport.py"));
+    }
+
     [Fact]
     public void FbxPortableExportDoesNotLeakMachinePaths()
     {

@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text;
 using Seamstress.Core.Editing;
 using Seamstress.Core.Geometry;
+using Seamstress.Core.IO;
 using Seamstress.Core.Model;
 using Seamstress.Core.Simulation;
 
@@ -53,6 +54,30 @@ internal sealed class ViewportSync : IDisposable
     private readonly Queue<string> _pinSelectionFiles = new();
     private string _pinSelectionUrl = "";
     private int _pinSelectionHash;
+    private readonly Dictionary<(string Path, long Modified), bool> _textureAlpha = new();
+
+    private bool TextureHasAlpha(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            return false;
+        string full;
+        long modified;
+        try
+        {
+            full = Path.GetFullPath(path);
+            modified = File.GetLastWriteTimeUtc(full).Ticks;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+        if (!_textureAlpha.TryGetValue((full, modified), out bool alpha))
+        {
+            alpha = ImageAlpha.HasAlpha(full);
+            _textureAlpha[(full, modified)] = alpha;
+        }
+        return alpha;
+    }
 
     public ViewportSync()
     {
@@ -345,6 +370,13 @@ internal sealed class ViewportSync : IDisposable
                 string texture = !string.IsNullOrEmpty(material.Texture) && File.Exists(material.Texture) ? ToUrl(material.Texture) : "";
                 sb.Append(",\"texture\":").Append(System.Text.Json.JsonSerializer.Serialize(texture));
                 sb.Append(inv, $",\"repeat\":{material.Repeat:0.####},\"roughness\":{material.Roughness:0.###},\"metallic\":{material.Metallic:0.###},\"opacity\":{material.Opacity:0.###}");
+                string TextureUrl(string? path) => !string.IsNullOrEmpty(path) && File.Exists(path) ? ToUrl(path) : "";
+                sb.Append(",\"normalMap\":").Append(System.Text.Json.JsonSerializer.Serialize(TextureUrl(material.NormalTexture)));
+                sb.Append(",\"roughnessMap\":").Append(System.Text.Json.JsonSerializer.Serialize(TextureUrl(material.RoughnessTexture)));
+                sb.Append(",\"metallicMap\":").Append(System.Text.Json.JsonSerializer.Serialize(TextureUrl(material.MetallicTexture)));
+                sb.Append(",\"opacityMap\":").Append(System.Text.Json.JsonSerializer.Serialize(TextureUrl(material.OpacityTexture)));
+                sb.Append(",\"baseAlpha\":").Append(TextureHasAlpha(material.Texture) ? "true" : "false");
+                sb.Append(",\"opacityAlpha\":").Append(TextureHasAlpha(material.OpacityTexture) ? "true" : "false");
                 sb.Append(",\"selected\":").Append(workspace.SelectedPieces.Contains(piece.Id) ? "true" : "false");
                 sb.Append('}');
             }

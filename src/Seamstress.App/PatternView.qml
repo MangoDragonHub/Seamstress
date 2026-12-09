@@ -24,6 +24,30 @@ Item {
     // Right-click without dragging: the Edit menu. Dragging with the right button still pans.
     signal contextMenuRequested()
 
+    // Camera gestures from Preferences: plain left belongs to the tools, modified left can pan.
+    readonly property var panKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.pan2d")) }
+    readonly property var zoomKeys: { App.keysRevision; return JSON.parse(App.keysJson("view.zoom2d")) }
+    function buttonName(button) {
+        return button === Qt.LeftButton ? "MouseLeft"
+             : button === Qt.MiddleButton ? "MouseMiddle"
+             : button === Qt.RightButton ? "MouseRight" : ""
+    }
+    function mouseMatches(id, e) {
+        return App.gestureMatches(id, buttonName(e.button),
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0, 0, 0)
+    }
+    function wheelMatches(id, e) {
+        return App.gestureMatches(id, "",
+                                  (e.modifiers & Qt.ControlModifier) !== 0,
+                                  (e.modifiers & Qt.AltModifier) !== 0,
+                                  (e.modifiers & Qt.ShiftModifier) !== 0,
+                                  (e.modifiers & Qt.MetaModifier) !== 0,
+                                  e.angleDelta.x, e.angleDelta.y)
+    }
+
     function sx(x) { return x * zoom + panX }
     function sy(y) { return height - (y * zoom + panY) }
     function wx(px) { return (px - panX) / zoom }
@@ -264,6 +288,23 @@ Item {
                 }
             }
 
+            // The garment's symmetry axis: the dashed line linked pieces mirror across.
+            if (!root.uv && s.symmetry && (s.tool === "Symmetry" || s.symmetry.mirrorNewPieces || s.symmetry.pairs.length > 0)) {
+                const x = Math.round(root.sx(s.symmetry.axis)) + 0.5
+                ctx.strokeStyle = root.accent
+                ctx.lineWidth = 1.5
+                ctx.setLineDash([8, 6])
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke()
+                ctx.setLineDash([])
+                ctx.fillStyle = root.accent
+                ctx.beginPath()
+                ctx.moveTo(x, 10); ctx.lineTo(x + 7, 18); ctx.lineTo(x, 26); ctx.lineTo(x - 7, 18)
+                ctx.closePath(); ctx.fill()
+                ctx.font = "bold 11px sans-serif"
+                ctx.textAlign = "center"
+                ctx.fillText(root.tr("Symmetry axis"), x, 42)
+            }
+
             // Reference images: on the grid but behind the avatar and the pattern.
             if (!root.uv && App.showReferences) {
                 for (const reference of s.references || []) {
@@ -305,6 +346,26 @@ Item {
                 ctx.lineWidth = p.selected ? 2.5 : 1.3
                 ctx.strokeStyle = p.selected ? root.accent : (p.active ? App.themeEdgeActive : App.themeEdgeIdle)
                 ctx.stroke()
+            }
+
+            if (!root.uv) {
+                // Internal lines are drawn inside the cloth; they can be sewn like an edge.
+                for (const p of s.pieces) {
+                    for (const line of (p.internalLines || [])) {
+                        ctx.strokeStyle = line.selected ? root.accent : "#e5484d"
+                        ctx.lineWidth = line.selected ? 4 : 2
+                        ctx.setLineDash(line.selected ? [] : [7, 3])
+                        trace(ctx, line.points, false)
+                        ctx.stroke()
+                        ctx.setLineDash([])
+                        if (line.selected) {
+                            const pts = line.points
+                            ctx.fillStyle = root.accent
+                            ctx.beginPath(); ctx.arc(root.sx(pts[0]), root.sy(pts[1]), 4.5, 0, Math.PI * 2); ctx.fill()
+                            ctx.beginPath(); ctx.arc(root.sx(pts[pts.length - 2]), root.sy(pts[pts.length - 1]), 4.5, 0, Math.PI * 2); ctx.fill()
+                        }
+                    }
+                }
             }
 
             for (const seam of s.seams) {
@@ -413,6 +474,12 @@ Item {
                 ctx.fillStyle = root.accent
                 for (let i = 0; i < s.draft.length; i += 2)
                     ctx.fillRect(root.sx(s.draft[i]) - 3, root.sy(s.draft[i + 1]) - 3, 6, 6)
+            }
+            if (s.draftMirror) {
+                ctx.strokeStyle = withAlpha(root.accent, 0.65); ctx.lineWidth = 1.5
+                ctx.setLineDash([5, 4])
+                trace(ctx, s.draftMirror, s.draftClosed); ctx.stroke()
+                ctx.setLineDash([])
             }
             if (s.marquee) {
                 const x = root.sx(s.marquee[0]), y = root.sy(s.marquee[1])
@@ -571,6 +638,9 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         property bool panning: false
+        property bool toolDown: false
+        property bool contextPress: false
+        property int pressButton: 0
         property real lastX: 0
         property real lastY: 0
         property real travelled: 0
@@ -579,10 +649,18 @@ Item {
         onPressed: (e) => {
             root.forceActiveFocus()
             App.constrain = (e.modifiers & Qt.ShiftModifier) !== 0
-            if (e.button === Qt.LeftButton && !(e.modifiers & Qt.AltModifier)) {
-                App.pointerDown(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
-            } else {
+            if (root.mouseMatches("view.pan2d", e)) {
                 panning = true
+                pressButton = e.button
+                lastX = e.x; lastY = e.y
+                travelled = 0
+            } else if (e.button === Qt.LeftButton) {
+                toolDown = true
+                App.pointerDown(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
+            } else if (e.button === Qt.RightButton) {
+                // The right button is not bound to pan, but a click still opens the Edit menu.
+                contextPress = true
+                pressButton = e.button
                 lastX = e.x; lastY = e.y
                 travelled = 0
             }
@@ -595,6 +673,9 @@ Item {
                 root.panY -= e.y - lastY
                 lastX = e.x; lastY = e.y
                 canvas.requestPaint()
+            } else if (contextPress) {
+                travelled += Math.abs(e.x - lastX) + Math.abs(e.y - lastY)
+                lastX = e.x; lastY = e.y
             } else {
                 App.constrain = (e.modifiers & Qt.ShiftModifier) !== 0
                 App.pointerMove(root.wx(e.x), root.wy(e.y), root.tolerance())
@@ -607,21 +688,32 @@ Item {
         onReleased: (e) => {
             if (panning) {
                 panning = false
-                if (e.button === Qt.RightButton && travelled < 4) {
+                if (pressButton === Qt.RightButton && travelled < 4) {
                     if (!root.uv)
                         App.contextSelect(root.wx(e.x), root.wy(e.y))
                     root.contextMenuRequested()
                 }
-            } else if (e.button === Qt.LeftButton) {
+            } else if (contextPress) {
+                contextPress = false
+                if (travelled < 4) {
+                    if (!root.uv)
+                        App.contextSelect(root.wx(e.x), root.wy(e.y))
+                    root.contextMenuRequested()
+                }
+            } else if (toolDown) {
+                toolDown = false
                 App.pointerUp(root.wx(e.x), root.wy(e.y))
             }
         }
         onDoubleClicked: (e) => {
-            if (e.button === Qt.LeftButton)
+            if (e.button === Qt.LeftButton && !root.mouseMatches("view.pan2d", e))
                 App.doubleClick(root.wx(e.x), root.wy(e.y), root.tolerance(), (e.modifiers & Qt.ControlModifier) !== 0)
         }
         onWheel: (e) => {
+            if (!root.wheelMatches("view.zoom2d", e))
+                return
             // Zoom about the cursor so the point under it stays put.
+            e.accepted = true
             root.userAdjusted = true
             const factor = Math.pow(1.0015, e.angleDelta.y)
             const cx = root.wx(e.x), cy = root.wy(e.y)
@@ -697,6 +789,76 @@ Item {
                 spacing: 6
                 Button { text: root.tr("Cancel"); onClicked: { App.cancelTool(); root.forceActiveFocus() } }
                 Button { text: root.tr("Apply"); highlighted: true; enabled: !insetPanel.problem; onClicked: { App.applyInset(); root.forceActiveFocus() } }
+            }
+        }
+    }
+
+    // Symmetry: the vertical axis mirrored pieces share, and Link / Break for the selected pieces.
+    Pane {
+        id: symmetryPanel
+        readonly property var sym: root.scene.symmetry !== undefined ? root.scene.symmetry : ({ axis: 0, pairs: [] })
+        readonly property real unit: App.imperial ? 2.54 : 1
+        readonly property var selectedIds: root.scene.pieces.filter(p => p.selected).map(p => p.id)
+        readonly property bool anyLinked: selectedIds.some(id => sym.pairs.some(pair => pair[0] === id || pair[1] === id))
+        readonly property bool anyUnlinked: selectedIds.some(id => !sym.pairs.some(pair => pair[0] === id || pair[1] === id))
+        visible: !root.uv && root.scene.tool === "Symmetry"
+        anchors { right: parent.right; top: parent.top; margins: 8 }
+        padding: 10
+        width: 260
+        background: Rectangle {
+            color: palette.window
+            border.color: Qt.alpha(palette.windowText, 0.2)
+            radius: 6
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+        }
+        ColumnLayout {
+            width: symmetryPanel.availableWidth
+            spacing: 6
+            Label { text: root.tr("Symmetry"); font.bold: true }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: root.tr("Axis") }
+                NumberField {
+                    Layout.fillWidth: true
+                    implicitHeight: 26
+                    padding: 3
+                    live: true
+                    from: -1e6
+                    to: 1e6
+                    decimals: 2
+                    step: App.imperial ? 0.125 : 0.5
+                    value: symmetryPanel.sym.axis / symmetryPanel.unit
+                    onEdited: (v) => App.symmetryAxis = v * symmetryPanel.unit
+                }
+                Label { text: App.imperial ? "in" : "cm"; opacity: 0.6 }
+            }
+            CheckBox {
+                Layout.fillWidth: true
+                text: root.tr("Mirror new pieces")
+                checked: App.mirrorNewPieces
+                onToggled: App.mirrorNewPieces = checked
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: root.tr("Select a piece and link it to a mirrored copy, then edit either side with the other tools. Drag the dashed line to move the axis.")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 6
+                Button {
+                    text: root.tr("Break Link")
+                    enabled: symmetryPanel.anyLinked
+                    onClicked: { App.breakSymmetry(); root.forceActiveFocus() }
+                }
+                Button {
+                    text: root.tr("Link Selected")
+                    highlighted: true
+                    enabled: symmetryPanel.anyUnlinked
+                    onClicked: { App.linkSymmetry(); root.forceActiveFocus() }
+                }
             }
         }
     }
